@@ -6,7 +6,9 @@ import com.loconet.backend.dto.UserRegistrationRequest;
 import com.loconet.backend.exception.DuplicateResourceException;
 import com.loconet.backend.exception.ResourceNotFoundException;
 import com.loconet.backend.entity.User;
+import com.loconet.backend.entity.Block;
 import com.loconet.backend.repository.UserRepository;
+import com.loconet.backend.repository.BlockRepository;
 
 import lombok.extern.slf4j.Slf4j;
 import org.locationtech.jts.geom.Coordinate;
@@ -29,12 +31,15 @@ public class UserService {
             new GeometryFactory(new PrecisionModel(), SRID_WGS84);
 
     private final UserRepository userRepository;
+    private final BlockRepository blockRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Autowired
     public UserService(UserRepository userRepository,
+                       BlockRepository blockRepository,
                        PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -70,7 +75,6 @@ public class UserService {
         return toDto(user);
     }
 
-    // 🔥 FIX: Now returns UserDTO instead of raw User entity
     @Transactional
     public UserDTO updateProfile(UUID userId, ProfileUpdateRequest request) {
         User user = userRepository.findById(userId)
@@ -89,7 +93,31 @@ public class UserService {
         }
 
         User updatedUser = userRepository.save(user);
-        return toDto(updatedUser); // Convert to safe DTO before returning
+        return toDto(updatedUser);
+    }
+
+    // 🔥 NEW METHOD: Block User Logic
+    @Transactional
+    public void blockUser(UUID blockerId, UUID targetId) {
+        if (blockerId.equals(targetId)) {
+            throw new IllegalArgumentException("You cannot block yourself.");
+        }
+
+        // Agar pehle se block nahi kiya hai, tabhi block karo
+        if (!blockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
+            User blocker = userRepository.findById(blockerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Blocker not found"));
+            User target = userRepository.findById(targetId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Target user not found"));
+
+            Block block = Block.builder()
+                    .blocker(blocker)
+                    .blocked(target)
+                    .build();
+
+            blockRepository.save(block);
+            log.info("User {} blocked User {}", blockerId, targetId);
+        }
     }
 
     private Point toPoint(Double latitude, Double longitude) {
@@ -120,5 +148,13 @@ public class UserService {
                 .longitude(lng)
                 .createdAt(user.getCreatedAt())
                 .build();
+    }
+
+    @Transactional
+    public void unblockUser(UUID blockerId, UUID targetId) {
+        if (blockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
+            blockRepository.unblockUser(blockerId, targetId);
+            log.info("User {} UNBLOCKED User {}", blockerId, targetId);
+        }
     }
 }

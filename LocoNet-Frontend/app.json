@@ -8,9 +8,11 @@
     "scheme": "loconetfrontend",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.loconet.app"
     },
     "android": {
+      "package": "com.loconet.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,7 +36,14 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow LocoNet to access your camera for Video Calls.",
+          "microphonePermission": "Allow LocoNet to access your microphone for Audio Calls."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

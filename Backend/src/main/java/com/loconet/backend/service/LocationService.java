@@ -4,6 +4,7 @@ import com.loconet.backend.dto.NearbyUserResponse;
 import com.loconet.backend.entity.UserIntent;
 import com.loconet.backend.dto.NearbyUserProjection;
 import com.loconet.backend.repository.UserRepository;
+import com.loconet.backend.repository.BlockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,9 +16,12 @@ import java.util.stream.Collectors;
 public class LocationService {
 
     private final UserRepository userRepository;
+    private final BlockRepository blockRepository;
 
-    public LocationService(UserRepository userRepository) {
+    // 🔥 FIX: Inject BlockRepository here to get the block list before searching the map
+    public LocationService(UserRepository userRepository, BlockRepository blockRepository) {
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
     }
 
     @Transactional
@@ -30,8 +34,18 @@ public class LocationService {
                                                     double latitude,
                                                     double longitude,
                                                     double radiusMeters) {
+
+        // 1. Fetch IDs of users blocked by you OR who blocked you
+        List<UUID> blockedIds = blockRepository.getExcludedUserIds(currentUserId);
+
+        // If list is empty, pass null to avoid PostGIS query syntax errors with empty IN clauses
+        if (blockedIds != null && blockedIds.isEmpty()) {
+            blockedIds = null;
+        }
+
+        // 2. Pass blockedIds list to PostGIS so they are filtered at the database level!
         List<NearbyUserProjection> rows =
-                userRepository.findNearbyUsers(latitude, longitude, radiusMeters, currentUserId);
+                userRepository.findNearbyUsers(latitude, longitude, radiusMeters, currentUserId, blockedIds);
 
         return rows.stream()
                 .map(this::toResponse)

@@ -3,7 +3,10 @@ package com.loconet.backend.controller;
 import com.loconet.backend.dto.ProfileUpdateRequest;
 import com.loconet.backend.dto.UserDTO;
 import com.loconet.backend.dto.UserRegistrationRequest;
+import com.loconet.backend.dto.CallPermissionDTO;
 import com.loconet.backend.service.UserService;
+import com.loconet.backend.repository.ChatMessageRepository;
+import com.loconet.backend.repository.CallHistoryRepository;
 
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,10 +22,16 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService userService;
+    private final ChatMessageRepository chatRepository;
+    private final CallHistoryRepository callHistoryRepository;
 
     @Autowired
-    public UserController(UserService userService) {
+    public UserController(UserService userService,
+                          ChatMessageRepository chatRepository,
+                          CallHistoryRepository callHistoryRepository) {
         this.userService = userService;
+        this.chatRepository = chatRepository;
+        this.callHistoryRepository = callHistoryRepository;
     }
 
     @PostMapping("/register")
@@ -40,7 +49,6 @@ public class UserController {
 
     @GetMapping("/me")
     public ResponseEntity<UserDTO> getCurrentUser(Authentication authentication) {
-        // 🔥 FIX: Cast to String and parse UUID, because Principal holds the ID, not the full User entity!
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
         return ResponseEntity.ok(userService.getUserById(userId));
     }
@@ -49,10 +57,50 @@ public class UserController {
     public ResponseEntity<UserDTO> updateProfile(
             @RequestBody ProfileUpdateRequest request,
             Authentication authentication) {
-
-        // 🔥 FIX: Cast to String and parse UUID, because Principal holds the ID, not the full User entity!
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
         UserDTO updatedUser = userService.updateProfile(userId, request);
         return ResponseEntity.ok(updatedUser);
+    }
+
+    // 🔥 NEW ENDPOINT: Block User API
+    @PostMapping("/block/{targetId}")
+    public ResponseEntity<String> blockUser(
+            @PathVariable UUID targetId,
+            Authentication authentication) {
+        UUID userId = UUID.fromString(authentication.getPrincipal().toString());
+        userService.blockUser(userId, targetId);
+        return ResponseEntity.ok("User blocked successfully");
+    }
+
+    // 🔥 NEW ENDPOINT: Unblock User API
+    @DeleteMapping("/unblock/{targetId}")
+    public ResponseEntity<String> unblockUser(
+            @PathVariable UUID targetId,
+            Authentication authentication) {
+        UUID userId = UUID.fromString(authentication.getPrincipal().toString());
+        userService.unblockUser(userId, targetId);
+        return ResponseEntity.ok("User unblocked successfully");
+    }
+
+    // 🔥 NEW ENDPOINT: Check Calling Permissions (The Trust Engine)
+    @GetMapping("/permissions/{targetId}")
+    public ResponseEntity<CallPermissionDTO> getCallPermissions(
+            @PathVariable UUID targetId,
+            Authentication authentication) {
+
+        UUID currentUserId = UUID.fromString(authentication.getPrincipal().toString());
+
+        // Rule 1: Audio is enabled IF they have chat history
+        boolean canAudioCall = chatRepository.hasChatHistory(currentUserId, targetId);
+
+        // Rule 2: Video is enabled IF they have audio call history
+        boolean canVideoCall = callHistoryRepository.hasAudioCallHistory(currentUserId, targetId);
+
+        CallPermissionDTO permissions = CallPermissionDTO.builder()
+                .canAudioCall(canAudioCall)
+                .canVideoCall(canVideoCall)
+                .build();
+
+        return ResponseEntity.ok(permissions);
     }
 }

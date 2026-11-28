@@ -11,14 +11,18 @@ import java.util.UUID;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> {
 
-    // Teri purani query yahan rahegi...
     @Query("SELECT m FROM ChatMessage m " +
             "WHERE (m.senderId = :userAId AND m.receiverId = :userBId) " +
             "OR (m.senderId = :userBId AND m.receiverId = :userAId) " +
             "ORDER BY m.timestamp ASC")
     List<ChatMessage> findChatHistory(@Param("userAId") UUID userAId, @Param("userBId") UUID userBId);
 
-    // YEH NAYA CODE ADD KARNA HAI: Inbox/Chat List nikalne ke liye
+    // 🔥 FIX: Mutual Messaging Logic - checks if BOTH users have sent at least one message
+    @Query("SELECT CASE WHEN COUNT(DISTINCT m.senderId) = 2 THEN true ELSE false END FROM ChatMessage m WHERE " +
+            "((m.senderId = :user1 AND m.receiverId = :user2) OR " +
+            "(m.senderId = :user2 AND m.receiverId = :user1))")
+    boolean hasChatHistory(@Param("user1") UUID user1, @Param("user2") UUID user2);
+
     @Query(value = """
         SELECT 
             u.id AS userId,

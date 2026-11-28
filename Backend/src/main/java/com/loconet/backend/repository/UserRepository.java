@@ -21,12 +21,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     boolean existsByPhoneNumber(String phoneNumber);
 
-    // FIX 1: Location ke sath 'updated_at' ko current time par set kar diya
     @Modifying
     @Query(value = "UPDATE users SET home_location = ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), updated_at = CURRENT_TIMESTAMP WHERE id = :userId", nativeQuery = true)
     void updateUserLocation(@Param("userId") UUID userId, @Param("lat") double lat, @Param("lon") double lon);
 
-    // FIX 2: AND u.updated_at >= NOW() - INTERVAL '30 minutes' add kiya
+    // 🔥 FIX: Added logic to exclude blocked/blocker IDs from the Map!
     @Query(value = """
         SELECT
             u.id AS id,
@@ -43,6 +42,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         WHERE u.id <> :excludeUserId
           AND u.home_location IS NOT NULL
           AND u.updated_at >= NOW() - INTERVAL '30 minutes'
+          AND (COALESCE(:blockedIds) IS NULL OR u.id NOT IN (:blockedIds)) 
           AND ST_DWithin(
                 u.home_location::geography,
                 ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
@@ -54,6 +54,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             @Param("lat") double lat,
             @Param("lon") double lon,
             @Param("radiusMeters") double radiusMeters,
-            @Param("excludeUserId") UUID excludeUserId
+            @Param("excludeUserId") UUID excludeUserId,
+            @Param("blockedIds") List<UUID> blockedIds
     );
 }
