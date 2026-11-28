@@ -1,12 +1,16 @@
 package com.loconet.backend.service;
 
+import com.loconet.backend.dto.CallLogRequest;
 import com.loconet.backend.dto.ProfileUpdateRequest;
 import com.loconet.backend.dto.UserDTO;
 import com.loconet.backend.dto.UserRegistrationRequest;
+import com.loconet.backend.dto.UserSummaryDTO;
 import com.loconet.backend.exception.DuplicateResourceException;
 import com.loconet.backend.exception.ResourceNotFoundException;
+import com.loconet.backend.entity.CallHistory;
 import com.loconet.backend.entity.User;
 import com.loconet.backend.entity.Block;
+import com.loconet.backend.repository.CallHistoryRepository;
 import com.loconet.backend.repository.UserRepository;
 import com.loconet.backend.repository.BlockRepository;
 
@@ -20,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -32,14 +37,17 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final BlockRepository blockRepository;
+    private final CallHistoryRepository callHistoryRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Autowired
     public UserService(UserRepository userRepository,
                        BlockRepository blockRepository,
+                       CallHistoryRepository callHistoryRepository,
                        PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.blockRepository = blockRepository;
+        this.callHistoryRepository = callHistoryRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -96,14 +104,12 @@ public class UserService {
         return toDto(updatedUser);
     }
 
-    // 🔥 NEW METHOD: Block User Logic
     @Transactional
     public void blockUser(UUID blockerId, UUID targetId) {
         if (blockerId.equals(targetId)) {
             throw new IllegalArgumentException("You cannot block yourself.");
         }
 
-        // Agar pehle se block nahi kiya hai, tabhi block karo
         if (!blockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
             User blocker = userRepository.findById(blockerId)
                     .orElseThrow(() -> new ResourceNotFoundException("Blocker not found"));
@@ -120,6 +126,43 @@ public class UserService {
         }
     }
 
+    @Transactional
+    public void unblockUser(UUID blockerId, UUID targetId) {
+        if (blockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
+            blockRepository.unblockUser(blockerId, targetId);
+            log.info("User {} UNBLOCKED User {}", blockerId, targetId);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserSummaryDTO> getBlockedUsers(UUID blockerId) {
+        return blockRepository.findBlockedUsersByBlockerId(blockerId).stream()
+                .map(this::toSummaryDto)
+                .toList();
+    }
+
+    @Transactional
+    public void logCall(UUID callerId, CallLogRequest request) {
+        UUID receiverId = request.getReceiverId();
+        if (callerId.equals(receiverId)) {
+            throw new IllegalArgumentException("You cannot log a call with yourself.");
+        }
+
+        User caller = userRepository.findById(callerId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + callerId));
+        User receiver = userRepository.findById(receiverId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + receiverId));
+
+        CallHistory history = CallHistory.builder()
+                .caller(caller)
+                .receiver(receiver)
+                .callType(request.getCallType().toUpperCase())
+                .build();
+
+        callHistoryRepository.save(history);
+        log.info("Call logged: {} {} -> {}", history.getCallType(), callerId, receiverId);
+    }
+
     private Point toPoint(Double latitude, Double longitude) {
         if (latitude == null || longitude == null) {
             return null;
@@ -127,6 +170,15 @@ public class UserService {
         Point point = GEOMETRY_FACTORY.createPoint(new Coordinate(longitude, latitude));
         point.setSRID(SRID_WGS84);
         return point;
+    }
+
+    private UserSummaryDTO toSummaryDto(User user) {
+        return UserSummaryDTO.builder()
+                .id(user.getId())
+                .fullName(user.getFullName())
+                .userTier(user.getUserTier())
+                .intent(user.getIntent())
+                .build();
     }
 
     private UserDTO toDto(User user) {
@@ -148,13 +200,5 @@ public class UserService {
                 .longitude(lng)
                 .createdAt(user.getCreatedAt())
                 .build();
-    }
-
-    @Transactional
-    public void unblockUser(UUID blockerId, UUID targetId) {
-        if (blockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
-            blockRepository.unblockUser(blockerId, targetId);
-            log.info("User {} UNBLOCKED User {}", blockerId, targetId);
-        }
     }
 }

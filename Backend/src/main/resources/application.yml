@@ -3,18 +3,19 @@ spring:
     name: loconet
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/loconet
-    username: postgres
-    password: root
+    # Must be a JDBC URL, e.g. jdbc:postgresql://host:5432/dbname?sslmode=require
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/loconet}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:root}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: ${DB_POOL_MAX:10}
       minimum-idle: 2
 
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: ${DDL_AUTO:update}
+    show-sql: ${SHOW_SQL:false}
     properties:
       hibernate:
         format_sql: true
@@ -23,16 +24,14 @@ spring:
     open-in-view: false
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 logging:
   level:
-    org.hibernate.SQL: debug
-    org.hibernate.orm.jdbc.bind: trace
+    org.hibernate.SQL: ${SQL_LOG_LEVEL:info}
+    org.hibernate.orm.jdbc.bind: ${SQL_BIND_LOG_LEVEL:info}
 
 jwt:
-  # MUST be at least 32 bytes (256 bits) for HS256 — Keys.hmacShaKeyFor()
-  # in JwtUtil throws at startup if it's shorter. Override via env var in
-  # every real environment; this default is for local dev only.
+  # MUST be at least 32 bytes (256 bits) for HS256.
   secret: ${JWT_SECRET:this-is-a-dev-only-secret-key-change-me-3242jkadsfh}
   expiration-ms: ${JWT_EXPIRATION_MS:3600000} # 1 hour
