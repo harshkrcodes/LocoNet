@@ -17,4 +17,10 @@ public class ShoutResponse {
     private String authorName;
     private String content;
     private LocalDateTime createdAt;
+
+    /**
+     * createdAt as an absolute instant (epoch millis). LocalDateTime carries no time zone, so clients
+     * can't tell what moment it is; this is filled in by ShoutController using the server's zone.
+     */
+    private Long createdAtEpochMillis;
 }
