@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Theming
+   Every page is written dark-first with Tailwind's slate/indigo/... palette.
+   Instead of touching each page, the light theme REMAPS those palette
+   variables (Tailwind v4 utilities read var(--color-*)), so one attribute on
+   <html data-theme="light|dark"> re-skins the whole app.
+   ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: dark;
+  --lc-bg: #020617;
+  --lc-text: #e2e8f0;
+  --lc-map-bg: #0f172a;
+  --lc-pop-bg: #0f172a;
+  --lc-pop-text: #e2e8f0;
+  --lc-pop-border: #1e293b;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lc-bg: #f1f5f9;
+  --lc-text: #0f172a;
+  --lc-map-bg: #e2e8f0;
+  --lc-pop-bg: #ffffff;
+  --lc-pop-text: #0f172a;
+  --lc-pop-border: #cbd5e1;
+
+  /* inverted slate scale: surfaces become light, text becomes dark */
+  --color-slate-50: #020617;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-600: #94a3b8;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #ffffff;
+  --color-slate-950: #f1f5f9;
+
+  /* accent text that sat on dark tints needs more contrast on light tints */
+  --color-indigo-100: #312e81;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-400: #4f46e5;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+}
+
+/* Surfaces that must stay dark in BOTH themes (call overlay, video stage) and
+   solid brand-colour fills (their light-on-colour text must not be remapped). */
+.force-dark,
+:root[data-theme="light"] :is([class~="bg-indigo-600"], [class~="bg-red-600"], [class~="bg-emerald-600"]) {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-red-300: #fca5a5;
+  --color-red-400: #f87171;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--lc-bg);
+  color: var(--lc-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Leaflet: keep the map in its own stacking context so it never covers the navbar */
+.leaflet-container {
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--lc-map-bg);
+  font-family: inherit;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--lc-pop-bg);
+  color: var(--lc-pop-text);
+  border: 1px solid var(--lc-pop-border);
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+}
+
+.leaflet-container a.leaflet-popup-close-button {
+  color: #94a3b8;
+}
+
+.leaflet-control-zoom a {
+  background: var(--lc-pop-bg);
+  color: var(--lc-pop-text);
+  border-color: var(--lc-pop-border);
+}
