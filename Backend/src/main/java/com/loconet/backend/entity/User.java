@@ -62,6 +62,10 @@ public class User implements UserDetails {
     @Column(length = 150)
     private String organization;
 
+    // Short public bio (max 300 chars) — used by profile pages and AI Smart Match.
+    @Column(length = 300)
+    private String bio;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(columnDefinition = "user_intent")

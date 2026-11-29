@@ -28,6 +28,7 @@ public class UserDTO {
     private String hometown;
     private String state;
     private String organization;
+    private String bio;
     private UserIntent intent;
     private List<String> interests;
     private String userTier;

@@ -6,6 +6,7 @@ import com.loconet.backend.dto.UserDTO;
 import com.loconet.backend.dto.UserRegistrationRequest;
 import com.loconet.backend.dto.UserSummaryDTO;
 import com.loconet.backend.dto.CallPermissionDTO;
+import com.loconet.backend.service.UserBioService;
 import com.loconet.backend.service.UserService;
 import com.loconet.backend.repository.ChatMessageRepository;
 import com.loconet.backend.repository.CallHistoryRepository;
@@ -25,14 +26,17 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService userService;
+    private final UserBioService userBioService;
     private final ChatMessageRepository chatRepository;
     private final CallHistoryRepository callHistoryRepository;
 
     @Autowired
     public UserController(UserService userService,
+                          UserBioService userBioService,
                           ChatMessageRepository chatRepository,
                           CallHistoryRepository callHistoryRepository) {
         this.userService = userService;
+        this.userBioService = userBioService;
         this.chatRepository = chatRepository;
         this.callHistoryRepository = callHistoryRepository;
     }
@@ -45,24 +49,39 @@ public class UserController {
                 .body(created);
     }
 
+    /**
+     * Profile lookup by id. Email and phone number are private: they are only returned when the caller
+     * is looking at their OWN profile, so strangers (e.g. random-match partners) can't read them.
+     */
     @GetMapping("/{id}")
-    public ResponseEntity<UserDTO> getById(@PathVariable UUID id) {
-        return ResponseEntity.ok(userService.getUserById(id));
+    public ResponseEntity<UserDTO> getById(@PathVariable UUID id, Authentication authentication) {
+        UUID currentUserId = UUID.fromString(authentication.getPrincipal().toString());
+        UserDTO dto = withBio(userService.getUserById(id), id);
+        if (dto != null && !id.equals(currentUserId)) {
+            dto.setEmail(null);
+            dto.setPhoneNumber(null);
+        }
+        return ResponseEntity.ok(dto);
     }
 
     @GetMapping("/me")
     public ResponseEntity<UserDTO> getCurrentUser(Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
-        return ResponseEntity.ok(userService.getUserById(userId));
+        return ResponseEntity.ok(withBio(userService.getUserById(userId), userId));
     }
 
     @PutMapping("/profile")
     public ResponseEntity<UserDTO> updateProfile(
-            @RequestBody ProfileUpdateRequest request,
+            @Valid @RequestBody ProfileUpdateRequest request,
             Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
         UserDTO updatedUser = userService.updateProfile(userId, request);
-        return ResponseEntity.ok(updatedUser);
+
+        // bio: null = unchanged, "" = clear, otherwise sanitized + stored (max 300 chars)
+        if (request.getBio() != null) {
+            userBioService.updateBio(userId, request.getBio());
+        }
+        return ResponseEntity.ok(withBio(updatedUser, userId));
     }
 
     @PostMapping("/block/{targetId}")
@@ -106,6 +125,14 @@ public class UserController {
             Authentication authentication) {
         UUID currentUserId = UUID.fromString(authentication.getPrincipal().toString());
         return ResponseEntity.ok(buildPermissions(currentUserId, targetId));
+    }
+
+    /** Fills in bio on whatever UserDTO UserService produced. */
+    private UserDTO withBio(UserDTO dto, UUID userId) {
+        if (dto != null) {
+            dto.setBio(userBioService.getBio(userId));
+        }
+        return dto;
     }
 
     private CallPermissionDTO buildPermissions(UUID currentUserId, UUID targetId) {
