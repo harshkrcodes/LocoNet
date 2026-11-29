@@ -5,6 +5,7 @@ import com.loconet.backend.dto.SocietyRoomDTO;
 import com.loconet.backend.dto.SocietyRoomRequest;
 import com.loconet.backend.exception.NotSocietyMemberException;
 import com.loconet.backend.security.StompPrincipalResolver;
+import com.loconet.backend.service.AiService;
 import com.loconet.backend.service.SocietyRoomService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -25,11 +26,14 @@ public class SocietyController {
 
     private final SocietyRoomService societyRoomService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final AiService aiService;
 
     public SocietyController(SocietyRoomService societyRoomService,
-                             SimpMessagingTemplate messagingTemplate) {
+                             SimpMessagingTemplate messagingTemplate,
+                             AiService aiService) {
         this.societyRoomService = societyRoomService;
         this.messagingTemplate = messagingTemplate;
+        this.aiService = aiService;
     }
 
     @PostMapping("/api/societies/rooms")
@@ -73,10 +77,18 @@ public class SocietyController {
         return ResponseEntity.ok(societyRoomService.getMessages(currentUserId, societyId));
     }
 
-    /** SEND /app/society.room.send  ->  broadcast /topic/society/{societyId} */
+    /**
+     * SEND /app/society.room.send  ->  broadcast /topic/society/{societyId}
+     * Abusive text is rejected BEFORE saving; the sender gets the reason on /user/queue/errors.
+     */
     @MessageMapping("/society.room.send")
     public void sendRoomMessage(SocietyMessageDTO incoming, Principal principal) {
         UUID senderId = StompPrincipalResolver.resolveUserId(principal);
+
+        if (aiService.isToxic(incoming.getContent())) {
+            throw new IllegalArgumentException(AiService.TOXIC_MESSAGE);
+        }
+
         SocietyMessageDTO saved = societyRoomService.sendMessage(
                 senderId, incoming.getSocietyId(), incoming.getContent());
         messagingTemplate.convertAndSend("/topic/society/" + saved.getSocietyId(), saved);

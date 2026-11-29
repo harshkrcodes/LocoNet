@@ -158,8 +158,6 @@ public class SocietyRoomService {
         return toMessageDto(saved);
     }
 
-    // ---- helpers ----
-
     private Society findSociety(UUID societyId) {
         return societyRepository.findById(societyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Society not found: " + societyId));
@@ -177,6 +175,7 @@ public class SocietyRoomService {
             em.persist(UserSociety.builder()
                     .user(user)
                     .society(society)
+                    .documentUrl("GEO_VERIFIED")
                     .verificationStatus(SocietyMembershipService.VERIFIED_STATUS)
                     .build());
         } else {

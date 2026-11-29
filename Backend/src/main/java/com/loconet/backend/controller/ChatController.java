@@ -16,6 +16,7 @@ import com.loconet.backend.dto.ChatMessageDTO;
 import com.loconet.backend.dto.SocietyMessageDTO;
 import com.loconet.backend.exception.NotSocietyMemberException;
 import com.loconet.backend.security.StompPrincipalResolver;
+import com.loconet.backend.service.AiService;
 import com.loconet.backend.service.ChatService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
@@ -36,10 +37,12 @@ public class ChatController {
 
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final AiService aiService;
 
-    public ChatController(ChatService chatService, SimpMessagingTemplate messagingTemplate) {
+    public ChatController(ChatService chatService, SimpMessagingTemplate messagingTemplate, AiService aiService) {
         this.chatService = chatService;
         this.messagingTemplate = messagingTemplate;
+        this.aiService = aiService;
     }
 
     // ---- 1-on-1 ----
@@ -83,6 +86,11 @@ public class ChatController {
     public void handleSocietyChatMessage(SocietyMessageDTO incoming, Principal principal) {
         UUID senderId = StompPrincipalResolver.resolveUserId(principal);
 
+        // Same abuse filter as /app/society.room.send — rejected before saving.
+        if (aiService.isToxic(incoming.getContent())) {
+            throw new IllegalArgumentException(AiService.TOXIC_MESSAGE);
+        }
+
         SocietyMessageDTO verified = SocietyMessageDTO.builder()
                 .societyId(incoming.getSocietyId())
                 .senderId(senderId)
@@ -104,9 +112,9 @@ public class ChatController {
      * routes the return value to this session's own /user/queue/errors —
      * only the rejected sender sees it, nothing broadcasts to the society.
      */
-    @MessageExceptionHandler(NotSocietyMemberException.class)
+    @MessageExceptionHandler({NotSocietyMemberException.class, IllegalArgumentException.class})
     @SendToUser("/queue/errors")
-    public String handleSocietyChatException(NotSocietyMemberException ex) {
+    public String handleSocietyChatException(RuntimeException ex) {
         return ex.getMessage();
     }
 
