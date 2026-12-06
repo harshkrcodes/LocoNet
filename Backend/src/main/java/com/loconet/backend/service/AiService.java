@@ -69,7 +69,7 @@ public class AiService {
             "being", "they", "them", "their", "there", "what", "when", "where", "which", "while",
             "will", "would", "could", "should", "just", "also", "very", "more", "most", "some",
             "than", "then", "here", "only", "over", "such", "make", "made", "much", "many", "good",
-            "love", "loves", "enjoy", "person", "people", "life", "time", "really", "always");
+             "loves", "enjoy", "person", "people", "life", "time", "really", "always");
 
     private enum Provider { GEMINI, GROQ }
 
