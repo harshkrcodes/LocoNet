@@ -33,3 +33,18 @@ Live demo: https://loco-net.vercel.app
 LocoNet/
 ├── Backend/        # Spring Boot API, WebSockets, PostGIS queries, AI & moderation services
 └── LocoNet-Web/    # React frontend
+```
+
+## Running Locally
+
+### Backend
+1. Set up a PostgreSQL database with the PostGIS extension enabled.
+2. Configure environment variables (`DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`).
+3. Run the Spring Boot app from `Backend/`.
+
+### Frontend
+```bash
+cd LocoNet-Web
+npm install
+npm run dev
+```
