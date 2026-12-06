@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { loadLocation, saveLocation } from '../utils/location';
 import { dateLabel, parseServerDate } from '../utils/time';
 import { btnGhost, btnPrimary, inputCls } from '../utils/ui';
+import { PolishButton } from '../components/AiAssistantWidget.jsx';
 
 const RADII = [
   { label: '1 km', value: 1000 },
@@ -204,6 +205,7 @@ export default function ShoutsPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+              <PolishButton text={content} type="shout" onPolished={setContent} />
             <span className="text-[11px] text-slate-500">{content.length}/280</span>
             <button type="submit" disabled={posting || !content.trim()} className={btnPrimary}>
               {posting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

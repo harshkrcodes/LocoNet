@@ -13,6 +13,8 @@ import ChatPage from './pages/ChatPage.jsx';
 import RoomsPage from './pages/RoomsPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import RandomMatchPage from './pages/RandomMatchPage.jsx';
+import AiAssistantWidget from './components/AiAssistantWidget.jsx';
+
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -100,6 +102,8 @@ export default function App() {
           <Route path="*" element={<Navigate to={isAuthenticated ? '/map' : '/login'} replace />} />
         </Routes>
       </main>
+      {isAuthenticated && <AiAssistantWidget/>}
+
     </div>
   );
 

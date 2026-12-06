@@ -4,6 +4,7 @@ import api, { getErrorMessage } from '../services/api';
 import { useCall } from '../context/CallContext.jsx';
 import { errorText, useStompClient } from '../hooks/useStompClient';
 import { btnPrimary, inputCls } from '../utils/ui';
+import { IcebreakerChips } from '../components/AiAssistantWidget.jsx';
 
 /**
  * Omegle-style random match.
@@ -427,6 +428,12 @@ export default function RandomMatchPage() {
         </div>
 
         {error && <p className="border-t border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>}
+
+        {matched && (
+          <div className="border-t border-slate-800 px-2.5 pt-2">
+            <IcebreakerChips context={match?.name} onPick={(t) => setText(t)} />
+          </div>
+        )}
 
         <form onSubmit={sendChat} className="flex items-center gap-2 border-t border-slate-800 p-2.5">
           <input

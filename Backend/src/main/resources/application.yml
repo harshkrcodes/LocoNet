@@ -42,3 +42,9 @@ ai:
   api-key: ${AI_API_KEY:}
   provider: ${AI_PROVIDER:}   # optional: gemini | groq (auto-detected from the key prefix when empty)
   model: ${AI_MODEL:}         # optional override (defaults: gemini-flash-latest / llama-3.3-70b-versatile)
+
+
+gemini:
+  api:
+    key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_API_MODEL:gemini-2.5-flash}

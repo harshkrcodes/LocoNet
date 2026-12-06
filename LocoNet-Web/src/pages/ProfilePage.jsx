@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { formatDate } from '../utils/time';
 import { btnGhost, btnPrimary, inputCls } from '../utils/ui';
 import GetAppButton from '../components/GetAppButton.jsx';
+import { PolishButton } from '../components/AiAssistantWidget.jsx';
 
 const Row = ({ label, value }) =>
   value ? (
@@ -161,87 +162,3 @@ export default function ProfilePage() {
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-400">Bio</label>
             <textarea
-              value={edit.bio}
-              onChange={(e) => setEdit((s) => ({ ...s, bio: e.target.value }))}
-              maxLength={300}
-              rows={3}
-              placeholder="A line or two about you — what you're into, what you're building…"
-              className={`${inputCls} resize-none`}
-            />
-            <p className="mt-1 text-right text-[11px] text-slate-500">{edit.bio.length}/300 · used by AI Smart Matches</p>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">Interests</label>
-            <input value={edit.interests} onChange={(e) => setEdit((s) => ({ ...s, interests: e.target.value }))} placeholder="cricket, music, startups" className={inputCls} />
-          </div>
-          <div className="flex items-center gap-3">
-            <button type="submit" disabled={saving} className={btnPrimary}>
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save changes
-            </button>
-            {saved && <span className="text-xs text-emerald-300">Saved</span>}
-          </div>
-        </form>
-      </section>
-
-      <GetAppButton variant="card" />
-
-      {/* Call permissions */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-        <h2 className="mb-1 text-sm font-semibold text-slate-300">Call permissions</h2>
-        <p className="mb-3 text-xs text-slate-500">
-          Audio unlocks after you chat with someone. Video unlocks after you complete an audio call together.
-        </p>
-        {contacts.length === 0 ? (
-          <p className="text-sm text-slate-500">Start a conversation to see call permissions here.</p>
-        ) : (
-          <ul className="divide-y divide-slate-800">
-            {contacts.map((c) => (
-              <li key={c.userId} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="truncate text-sm">{c.fullName}</span>
-                <div className="flex shrink-0 gap-1.5">
-                  <Badge ok={c.canAudioCall} label="Audio" />
-                  <Badge ok={c.canVideoCall} label="Video" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* Blocked */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          <ShieldOff className="h-4 w-4" />
-          Blocked users
-        </h2>
-        {blocked.length === 0 ? (
-          <p className="text-sm text-slate-500">You haven't blocked anyone.</p>
-        ) : (
-          <ul className="divide-y divide-slate-800">
-            {blocked.map((b) => (
-              <li key={b.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{b.fullName}</p>
-                  <p className="truncate text-xs text-slate-500">{[b.intent, b.userTier].filter(Boolean).join(' · ')}</p>
-                </div>
-                <button onClick={() => unblock(b.id)} disabled={busyId === b.id} className={btnGhost}>
-                  {busyId === b.id && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Unblock
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <button
-        onClick={logout}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-800 py-2.5 text-sm text-slate-400 transition hover:border-red-500/50 hover:text-red-300"
-      >
-        <LogOut className="h-4 w-4" />
-        Log out
-      </button>
-    </div>
-  );
-}
