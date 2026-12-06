@@ -1,211 +1,171 @@
 package com.loconet.backend.service;
 
-import com.loconet.backend.exception.ProfanityException;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
-/**
- * Central abuse filter (English + Hindi/Hinglish + Devanagari).
- *
- * Matching tiers, applied to leet/diacritic/zero-width-normalised text:
- *  1. SUBSTRING - long, unambiguous terms searched in the "squashed" text (separators removed),
- *                 so "f.u.c.k" and "madar chod" are caught.
- *  2. WORD      - terms that must be a whole token (optionally with a small suffix), which avoids
- *                 Scunthorpe-style false positives ("class", "bass", "Lund" inside "blunder").
- *  3. EXACT     - very short abbreviations (bc, mc, bkl...) matched only as a standalone token.
- *  4. PHRASE    - multi-word abuse ("teri maa ki ...").
- *  5. DEVANAGARI- Hindi script terms with script-aware boundaries.
- */
 @Service
 public class ProfanityFilterService {
 
     public static final String MESSAGE_BLOCKED =
-            "Your message was blocked because it appears to contain abusive language.";
+            "Message contains inappropriate or abusive language.";
 
-    private static final int MAX_SCAN_CHARS = 2000;
+    private static final Pattern NON_ALNUM_KEEP_DEVANAGARI =
+            Pattern.compile("[^\\p{L}\\p{Nd}]+");
+    private static final Pattern MULTI_CHAR =
+            Pattern.compile("(.)\\1{2,}");
+    private static final Pattern WORD_SPLIT =
+            Pattern.compile("[^\\p{L}\\p{Nd}]+");
 
-    private static final List<String> SUBSTRING_TERMS = List.of(
-            "fuck", "phuck", "motherfuck", "bitch", "bullshit", "asshole", "arsehole", "dickhead", "cocksucker",
-            "jackass", "dumbass", "nigger", "faggot",
-            "madarchod", "maderchod", "madrchod", "madharchod", "mdrchod", "bhenchod", "behenchod", "benchod",
-            "bhaenchod", "bhosdike", "bhosdika", "bhosdi", "bhosda", "bhosad", "bhosri",
-            "chutiya", "chutiye", "chutia", "chootiya", "chootiye", "chuttiya",
-            "haramzada", "haramzade", "haramzadi", "haramkhor", "randwa", "randibaaz"
+    private static final Set<String> BANNED_ROOTS = new HashSet<>(Arrays.asList(
+            // English profanity / cuss / slurs / taboo
+            "fuck", "fucker", "fucking", "fucked", "fck", "fuk", "fuq", "phuck", "phuk",
+            "shit", "shitty", "bullshit", "dipshit", "shyt",
+            "bitch", "bitches", "bitchy", "biatch",
+            "asshole", "arsehole", "asshat", "dumbass", "jackass", "smartass",
+            "bastard", "slut", "whore", "hoe", "skank", "thot",
+            "dick", "cock", "pussy", "cunt", "twat", "wanker", "tosser", "prick", "bollocks",
+            "retard", "retarded", "spastic", "fag", "faggot", "dyke", "tranny",
+            "nigger", "nigga", "chink", "spic", "kike", "wetback",
+            "rape", "rapist", "molest", "pedophile", "pedo", "incest", "nazi", "kkk",
+
+            // Hindi / Hinglish (Romanized) cuss / abuse / taboo
+            "madarchod", "madarchd", "maderchod", "madharchod", "mc", "bc",
+            "behenchod", "bhenchod", "behanchod", "bhenchd", "bhosdike", "bhosdi", "bhosda", "bsdk",
+            "chutiya", "chutiye", "chuthiya", "chut", "choot", "chutmarike",
+            "gaand", "gand", "gaandu", "gandu", "gandfat", "gandmara", "gandmasti",
+            "lund", "lawda", "lauda", "loda", "lavda",
+            "randi", "raand", "randwa", "kamina", "kamine", "harami", "haramzada", "haramzadi",
+            "kutta", "kutti", "kutte", "suwar", "suar", "ullu", "hijra", "chakka", "chhakka",
+            "tatti", "potty", "mut", "moot", "saala", "sala", "kutiya",
+
+            // Hindi (Devanagari) common cuss / abuse / taboo
+            "मादरचोद", "मदरचोद", "बहनचोद", "भोसड़ीके", "भोसडीके", "भोसड़ी", "चूतिया", "चूत", "गांड", "गांडू",
+            "लंड", "लौड़ा", "रंडी", "रांड", "कमीना", "हरामी", "कुत्ता", "कुत्ती", "सुअर", "हरामजादा", "हिजड़ा"
+    ));
+
+    private static final Set<String> EXACT_TOKEN_BANNED = new HashSet<>(Arrays.asList(
+            "mc", "bc", "bsdk", "fck", "fuk", "fuq", "hoe", "thot", "cock", "dick", "prick", "twat", "ass", "arse"
+    ));
+
+    private static final List<String> SAFE_SUBSTRING_ALLOWLIST = Arrays.asList(
+            "scunthorpe", "glass", "class", "bass", "pass", "grass", "mass", "assess", "asset",
+            "assignment", "assistant", "classic", "compass", "harass", "embarrass", "cockpit",
+            "peacock", "hancock", "dickens", "analytical", "analysis", "therapist", "grape",
+            "scrap", "canvass", "amass", "bypass", "trespass", "count", "account", "discount",
+            "document", "mumbai", "bhopal", "kanpur", "nagpur", "udaipur"
     );
 
-    /** Matched as a whole token; a small set of suffixes (plural, -y, -ing...) is tolerated. */
-    private static final List<String> WORD_TERMS = List.of(
-            "fuk", "fck", "fuq", "phuk", "nigga", "shit", "cunt", "whore", "slut", "dick", "pussy", "twat", "wanker",
-            "bollocks", "douche", "douchebag", "prick", "bastard", "retard", "ass", "arse", "fag", "tits",
-            "jerkoff", "jackoff",
-            "randi", "raand", "harami", "kamina", "kamine", "kameena", "kameene", "kanjar", "kanjri",
-            "gandu", "gaandu", "gandoo", "bhadwa", "bhadwe", "bhadva", "bhadve", "kutiya", "kuttiya", "chodu"
-    );
+    public String normalize(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String s = Normalizer.normalize(raw, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT);
 
-    /** Short or common-looking terms: standalone token only, no suffix (keeps "ganda", "chutney", "lunch" safe). */
-    private static final List<String> EXACT_TERMS = List.of(
-            "bc", "mc", "bkl", "bsdk", "mkc", "bkc", "mkb", "stfu",
-            "gand", "gaand", "chut", "choot", "lund", "loda", "lauda", "lawda", "lavda", "lodu",
-            "jhatu", "jhaatu", "chinal", "chinaal"
-    );
+        s = s.replace('@', 'a')
+                .replace('$', 's')
+                .replace('3', 'e')
+                .replace('1', 'i')
+                .replace('!', 'i')
+                .replace('0', 'o')
+                .replace('7', 't')
+                .replace('5', 's')
+                .replace('+', 't');
 
-    private static final List<String> PHRASES = List.of(
-            "teri (?:maa|ma|mummy|behen|bahen|bhen) (?:ki|ka|ko)",
-            "maa ki chut", "ma ki chut", "go fuck", "son of a bitch", "piss off"
-    );
+        s = s.replace("ph", "f");
 
-    private static final List<String> DEVANAGARI_TERMS = List.of(
-            "मादरचोद", "मादरचोदो", "बहनचोद", "भेनचोद", "बेहेनचोद", "भोसडी", "भोसडीके", "भोसड़ीके", "चूतिया", "चुतिया",
-            "चूतिये", "चुतिये", "चूत", "रंडी", "रण्डी", "रांड", "हरामी", "हरामज़ादा", "हरामजादा", "हरामखोर",
-            "गांडू", "गान्डू", "गांड", "कमीना", "कमीने", "कमीनी", "लंड", "लौडा", "लोडा", "लौड़ा", "झाटू", "कुतिया"
-    );
-
-    private static final Pattern ZERO_WIDTH = Pattern.compile("[\\u200B-\\u200D\\u2060\\uFEFF]");
-    private static final Pattern LATIN_MARKS = Pattern.compile("(?<=\\p{IsLatin})\\p{M}+");
-    private static final Pattern INNER_LEET_PUNCT = Pattern.compile("(?<=[a-z0-9])[!|](?=[a-z0-9])");
-    private static final Pattern NON_TOKEN = Pattern.compile("[^a-z0-9*]+");
-    private static final Pattern NOT_SQUASH = Pattern.compile("[^a-z0-9*]+");
-    private static final Pattern DIGITS = Pattern.compile("[0-9]+");
-
-    private static final String WORD_SUFFIX = "(?:s|z|es|ed|er|ers|ing|in|y|ie|ies|ya|ye|yo|a|e|i|o|u|ty|wa|wala|pan|pana)?";
-
-    private final Pattern substringPattern = Pattern.compile(
-            "(?:" + String.join("|", fuzzyAll(SUBSTRING_TERMS)) + ")");
-    private final Pattern wordPattern = Pattern.compile(
-            "^(?:" + String.join("|", fuzzyAll(WORD_TERMS)) + ")" + WORD_SUFFIX + "$");
-    private final Pattern exactPattern = Pattern.compile(
-            "^(?:" + String.join("|", fuzzyAll(EXACT_TERMS)) + ")$");
-    private final Pattern phrasePattern = Pattern.compile(
-            "(?<![a-z0-9])(?:" + String.join("|", PHRASES.stream().map(p -> p.replace(" ", "\\s+")).toList()) + ")(?![a-z0-9])");
-    private final Pattern devanagariPattern = Pattern.compile(
-            "(?<![\\p{L}\\p{M}])(?:" + String.join("|", DEVANAGARI_TERMS.stream()
-                    .map(ProfanityFilterService::stripNukta).map(Pattern::quote).toList()) + ")(?![\\p{L}\\p{M}])");
-
-    // ------------------------------------------------------------------
-    // Public API
-    // ------------------------------------------------------------------
-
-    /** True when free text (message, shout, bio, name...) contains abusive language. */
-    public boolean containsProfanity(String text) {
-        if (text == null || text.isBlank()) return false;
-        String sample = text.length() > MAX_SCAN_CHARS ? text.substring(0, MAX_SCAN_CHARS) : text;
-        return matches(sample);
+        String compact = NON_ALNUM_KEEP_DEVANAGARI.matcher(s).replaceAll("");
+        return MULTI_CHAR.matcher(compact).replaceAll("$1$1");
     }
 
-    /** True when the local-part of an e-mail address (before '@') contains abusive language. */
-    public boolean emailLocalPartContainsProfanity(String email) {
-        if (email == null || email.isBlank()) return false;
-        int at = email.indexOf('@');
-        String local = at >= 0 ? email.substring(0, at) : email;
-        String separated = local.replaceAll("[._+\\-]+", " ");
-        if (matches(separated)) return true;
-        // "bc123", "mc_99": retry with digits stripped so numbers can't mask an abbreviation
-        String noDigits = DIGITS.matcher(separated).replaceAll(" ");
-        return !noDigits.equals(separated) && matches(noDigits);
+    public boolean containsProfanity(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+
+        String lowerRaw = Normalizer.normalize(raw, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT);
+
+        for (String safeWord : SAFE_SUBSTRING_ALLOWLIST) {
+            if (lowerRaw.contains(safeWord)) {
+                String masked = lowerRaw.replace(safeWord, " ");
+                if (containsProfanity(masked)) {
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        String[] tokens = WORD_SPLIT.split(lowerRaw);
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
+            String collapsedToken = MULTI_CHAR.matcher(token).replaceAll("$1$1");
+            if (EXACT_TOKEN_BANNED.contains(token) || EXACT_TOKEN_BANNED.contains(collapsedToken)) {
+                return true;
+            }
+        }
+
+        String compact = normalize(raw);
+        for (String root : BANNED_ROOTS) {
+            if (root.length() <= 4 && EXACT_TOKEN_BANNED.contains(root)) {
+                continue;
+            }
+            if (compact.contains(root)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    /** Throws {@link ProfanityException} (HTTP 400 / STOMP error) with the generic message-blocked text. */
     public void assertClean(String text) {
-        if (containsProfanity(text)) throw new ProfanityException(MESSAGE_BLOCKED);
+        if (containsProfanity(text)) {
+            throw new IllegalArgumentException(MESSAGE_BLOCKED);
+        }
     }
 
-    /** Throws {@link ProfanityException} naming the offending field, e.g. "Full name". */
-    public void assertClean(String text, String fieldLabel) {
+    public void assertClean(String text, String fieldName) {
         if (containsProfanity(text)) {
-            throw new ProfanityException(fieldLabel + " contains inappropriate language. Please choose a different one.");
+            throw new IllegalArgumentException(fieldName + " contains inappropriate language.");
         }
     }
 
     public void assertEmailClean(String email) {
-        if (emailLocalPartContainsProfanity(email)) {
-            throw new ProfanityException("Email contains inappropriate language. Please use a different email address.");
+        if (email != null && containsProfanity(email)) {
+            throw new IllegalArgumentException("Email contains inappropriate language.");
         }
     }
 
-    // ------------------------------------------------------------------
-    // Matching
-    // ------------------------------------------------------------------
+    public boolean isValidUsername(String username) {
+        if (username == null) return false;
+        String trimmed = username.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 50) return false;
+        return !containsProfanity(trimmed);
+    }
 
-    private boolean matches(String raw) {
-        // Devanagari is checked on its own normal form (NFC, nukta removed)
-        String deva = stripNukta(Normalizer.normalize(raw, Normalizer.Form.NFC).toLowerCase(Locale.ROOT));
-        if (devanagariPattern.matcher(deva).find()) return true;
-
-        String t = normalizeLatin(raw);
-        if (t.isBlank()) return false;
-
-        if (phrasePattern.matcher(t.replaceAll("[^a-z0-9*]+", " ")).find()) return true;
-
-        for (String token : NON_TOKEN.split(t)) {
-            String tok = trimStars(token);
-            if (tok.isEmpty()) continue;
-            if (exactPattern.matcher(tok).matches() || wordPattern.matcher(tok).matches()) return true;
+    public String maskProfanity(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return raw;
         }
-        String squashed = NOT_SQUASH.matcher(t).replaceAll("");
-        return substringPattern.matcher(squashed).find();
-    }
-
-    private static String normalizeLatin(String raw) {
-        String s = Normalizer.normalize(raw, Normalizer.Form.NFKD);
-        s = LATIN_MARKS.matcher(s).replaceAll("");
-        s = ZERO_WIDTH.matcher(s).replaceAll("");
-        s = s.toLowerCase(Locale.ROOT);
-        s = s.replace('@', 'a').replace('$', 's').replace('0', 'o').replace('3', 'e')
-                .replace('4', 'a').replace('5', 's').replace('7', 't').replace('+', 't');
-        // "sh!t" / "sh|t" -> inner punctuation acts as a vowel placeholder ('1'); a trailing "!" stays punctuation
-        s = INNER_LEET_PUNCT.matcher(s).replaceAll("1");
-        return s;
-    }
-
-    private static String stripNukta(String s) {
-        return s.replace("\u093C", "");
-    }
-
-    private static String trimStars(String s) {
-        int a = 0, b = s.length();
-        while (a < b && s.charAt(a) == '*') a++;
-        while (b > a && s.charAt(b - 1) == '*') b--;
-        return s.substring(a, b);
-    }
-
-    // ------------------------------------------------------------------
-    // Regex construction
-    // ------------------------------------------------------------------
-
-    private static List<String> fuzzyAll(List<String> terms) {
-        List<String> out = new ArrayList<>(terms.size());
-        for (String t : terms) out.add(fuzzy(t));
-        return out;
-    }
-
-    /** "bullshit" -> b+u+l{2,}s+h+[i1*]+t+ : tolerates stretched letters, '1' for i/l and '*' for vowels. */
-    private static String fuzzy(String term) {
-        StringBuilder re = new StringBuilder();
-        int i = 0;
-        while (i < term.length()) {
-            char c = term.charAt(i);
-            int run = 1;
-            while (i + run < term.length() && term.charAt(i + run) == c) run++;
-            re.append(charClass(c)).append(run > 1 ? "{" + run + ",}" : "+");
-            i += run;
+        String[] words = raw.split("(?<=\\s)|(?=\\s)");
+        StringBuilder out = new StringBuilder();
+        for (String w : words) {
+            if (w.isBlank()) {
+                out.append(w);
+            } else if (containsProfanity(w)) {
+                int len = Math.max(3, w.trim().length());
+                out.append("*".repeat(len));
+            } else {
+                out.append(w);
+            }
         }
-        return re.toString();
-    }
-
-    private static String charClass(char c) {
-        return switch (c) {
-            case 'a' -> "[a*]";
-            case 'e' -> "[e*]";
-            case 'i' -> "[i1*]";
-            case 'o' -> "[o*]";
-            case 'u' -> "[uv*]";
-            case 'l' -> "[l1]";
-            default -> Character.isLetterOrDigit(c) ? String.valueOf(c) : Pattern.quote(String.valueOf(c));
-        };
+        return out.toString();
     }
 }

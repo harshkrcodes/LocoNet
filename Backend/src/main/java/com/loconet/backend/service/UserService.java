@@ -61,6 +61,9 @@ public class UserService {
 
     @Transactional
     public UserDTO registerUser(UserRegistrationRequest request) {
+        if (!profanityFilter.isValidUsername(request.getFullName())) {
+            throw new IllegalArgumentException("Full name contains inappropriate language or invalid length.");
+        }
         profanityFilter.assertClean(request.getFullName(), "Full name");
         profanityFilter.assertEmailClean(request.getEmail());
         profanityFilter.assertClean(request.getOrganization(), "Organization");
