@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, LocateFixed, MapPinned, Megaphone, MessageCircle, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Loader2, LocateFixed, Megaphone, MessageCircle, RefreshCw, Send, Trash2 } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext.jsx';
-import { DEMO_LOCATION, loadLocation, saveLocation } from '../utils/location';
+import { loadLocation, saveLocation } from '../utils/location';
 import { dateLabel, parseServerDate } from '../utils/time';
 import { btnGhost, btnPrimary, inputCls } from '../utils/ui';
 
@@ -33,7 +33,10 @@ export default function ShoutsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [location, setLocation] = useState(() => loadLocation());
+  const [location, setLocation] = useState(() => {
+    const saved = loadLocation();
+    return saved && saved.source !== 'demo' ? saved : null; // ignore presets saved by older builds
+  });
   const [shouts, setShouts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -71,16 +74,9 @@ export default function ShoutsPage() {
     fetchShouts();
   }, [fetchShouts]);
 
-  const useDemoHub = () => {
-    const loc = { lat: DEMO_LOCATION.lat, lon: DEMO_LOCATION.lon, source: 'demo' };
-    saveLocation(loc);
-    setLocation(loc);
-    api.post('/api/location/update', { lat: loc.lat, lon: loc.lon }).catch(() => {});
-  };
-
   const useGps = () => {
     if (!navigator.geolocation) {
-      setError('Geolocation is not supported. Use the Demo Hub instead.');
+      setError('Geolocation is not supported by this browser.');
       return;
     }
     setLocating(true);
@@ -95,9 +91,9 @@ export default function ShoutsPage() {
       },
       () => {
         setLocating(false);
-        setError('Could not get your location. Use the Demo Hub instead.');
+        setError('Could not get your location. Please allow location access and try again.');
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
@@ -154,10 +150,6 @@ export default function ShoutsPage() {
             {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
             Use my location
           </button>
-          <button onClick={useDemoHub} className={btnGhost}>
-            <MapPinned className="h-4 w-4" />
-            Use Demo Hub
-          </button>
         </div>
         {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
       </div>
@@ -173,11 +165,11 @@ export default function ShoutsPage() {
             Nearby Shouts
           </h1>
           <p className="text-xs text-slate-500">
-            {location.source === 'demo' ? 'Demo hub' : 'Your location'} · {location.lat.toFixed(3)}, {location.lon.toFixed(3)}
+            Your location · {location.lat.toFixed(3)}, {location.lon.toFixed(3)}
           </p>
         </div>
-        <button onClick={fetchShouts} disabled={loading} className={btnGhost} title="Refresh">
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+        <button onClick={useGps} disabled={loading || locating} className={btnGhost} title="Refresh location and shouts">
+          <RefreshCw className={`h-4 w-4 ${loading || locating ? 'animate-spin' : ''}`} />
           <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>

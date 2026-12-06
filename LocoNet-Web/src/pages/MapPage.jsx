@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { Loader2, LocateFixed, MapPinned, MessageCircle, Users } from 'lucide-react';
+import { Loader2, LocateFixed, MessageCircle, RefreshCw, Users } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
-import { DEMO_LOCATION, formatDistance, loadLocation, saveLocation } from '../utils/location';
+import { formatDistance, loadLocation, saveLocation } from '../utils/location';
 import { btnGhost } from '../utils/ui';
 import AiMatchesCard from '../components/AiMatchesCard.jsx';
 
@@ -14,6 +14,8 @@ const RADII = [
   { label: '10 km', value: 10000 },
 ];
 const ZOOM_BY_RADIUS = { 1000: 15, 5000: 13, 10000: 12 };
+const DEFAULT_CENTER = { lat: 20.5937, lon: 78.9629 }; // India overview until GPS arrives
+const DEFAULT_ZOOM = 5;
 
 const dot = (color) =>
   L.divIcon({
@@ -36,8 +38,11 @@ function Recenter({ lat, lon, zoom }) {
 
 export default function MapPage() {
   const navigate = useNavigate();
-  const [position, setPosition] = useState(() => loadLocation()); // { lat, lon, source }
-  const [useDemo, setUseDemo] = useState(() => loadLocation()?.source === 'demo');
+  const [position, setPosition] = useState(() => {
+    const saved = loadLocation(); // { lat, lon, source }
+    return saved && saved.source !== 'demo' ? saved : null; // ignore presets saved by older builds
+  });
+  const [refreshTick, setRefreshTick] = useState(0);
   const [radius, setRadius] = useState(5000);
   const [users, setUsers] = useState([]);
   const [locating, setLocating] = useState(false);
@@ -58,7 +63,7 @@ export default function MapPage() {
 
   const locateMe = useCallback(() => {
     if (!navigator.geolocation) {
-      setError('Geolocation is not supported by this browser. Try the Demo Hub.');
+      setError('Geolocation is not supported by this browser.');
       return;
     }
     setLocating(true);
@@ -66,35 +71,24 @@ export default function MapPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         await applyPosition(pos.coords.latitude, pos.coords.longitude, 'gps');
+        setRefreshTick((n) => n + 1);
         setLocating(false);
       },
       (err) => {
         setLocating(false);
         setError(
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission denied. Switch on "Demo Hub" to preview nearby users.'
-            : 'Could not get your location. Switch on "Demo Hub" to preview nearby users.'
+            ? 'Location permission denied. Allow location access in your browser and try again.'
+            : 'Could not get your location. Please try again.'
         );
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   }, [applyPosition]);
 
-  const toggleDemo = () => {
-    if (useDemo) {
-      setUseDemo(false);
-      locateMe();
-    } else {
-      setUseDemo(true);
-      setError('');
-      applyPosition(DEMO_LOCATION.lat, DEMO_LOCATION.lon, 'demo');
-    }
-  };
-
   // Initial positioning
   useEffect(() => {
-    if (useDemo) applyPosition(DEMO_LOCATION.lat, DEMO_LOCATION.lon, 'demo');
-    else locateMe();
+    locateMe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -113,10 +107,10 @@ export default function MapPage() {
     return () => {
       cancelled = true;
     };
-  }, [position?.lat, position?.lon, radius]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [position?.lat, position?.lon, radius, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const center = position || { lat: DEMO_LOCATION.lat, lon: DEMO_LOCATION.lon };
-  const zoom = ZOOM_BY_RADIUS[radius];
+  const center = position || DEFAULT_CENTER;
+  const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM;
   const visibleUsers = users.filter((u) => u.latitude != null && u.longitude != null);
 
   return (
@@ -148,28 +142,24 @@ export default function MapPage() {
           </div>
 
           <div className="flex gap-2">
-            <button onClick={locateMe} disabled={locating || useDemo} className={`${btnGhost} flex-1`}>
+            <button onClick={locateMe} disabled={locating} className={`${btnGhost} flex-1`}>
               <LocateFixed className="h-4 w-4" />
               My location
             </button>
             <button
-              onClick={toggleDemo}
-              className={
-                'inline-flex flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition ' +
-                (useDemo
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800')
-              }
+              onClick={locateMe}
+              disabled={locating || loadingNearby}
+              className={`${btnGhost} shrink-0 px-3`}
+              title="Refresh location and nearby users"
+              aria-label="Refresh"
             >
-              <MapPinned className="h-4 w-4" />
-              Demo Hub {useDemo ? 'ON' : 'OFF'}
+              <RefreshCw className={`h-4 w-4 ${locating || loadingNearby ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
           {position && (
             <p className="text-[11px] text-slate-500">
-              {position.source === 'demo' ? 'Using demo hub location' : 'Using your GPS location'} ·{' '}
-              {position.lat.toFixed(4)}, {position.lon.toFixed(4)}
+              Using your GPS location · {position.lat.toFixed(4)}, {position.lon.toFixed(4)}
             </p>
           )}
 

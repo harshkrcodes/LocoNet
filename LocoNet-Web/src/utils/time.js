@@ -30,6 +30,15 @@ export function formatTime(value) {
   return d ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
+/** DD/MM/YYYY in the viewer's local time zone. */
+export function formatDate(value) {
+  const d = parseServerDate(value);
+  if (!d) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+
 export function timeAgo(value) {
   const d = parseServerDate(value);
   if (!d) return '';

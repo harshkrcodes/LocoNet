@@ -1,57 +1,36 @@
 package com.loconet.backend.dto;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 import java.util.UUID;
 
 /**
- * Pushed to /user/queue/random.
- *
- *   event = WAITING      -> queued, nobody to pair with yet
- *   event = MATCHED      -> { matchUserId, matchName, isInitiator } — start WebRTC via /app/webrtc.signal
- *   event = PARTNER_LEFT -> your partner pressed Next/Stop or disconnected
- *   event = LEFT         -> confirmation of /app/random.leave
- *
- * The initiator (isInitiator = true) is the one who sends the WebRTC OFFER.
+ * Sent to /user/queue/random.
+ *   WAITING | MATCHED | PARTNER_LEFT | LEFT
+ * MATCHED carries the strict WebRTC role: role = INITIATOR (creates and sends the OFFER) or
+ * RECEIVER (waits for the OFFER, sends the ANSWER). {@code isInitiator} mirrors it for older clients.
+ * A record keeps the JSON property names exactly as declared ("isInitiator", not "initiator").
  */
-public class RandomMatchEvent {
-
-    private final String event;
-    private final UUID matchUserId;
-    private final String matchName;
-
-    @JsonProperty("isInitiator")
-    private final boolean initiator;
-
-    private RandomMatchEvent(String event, UUID matchUserId, String matchName, boolean initiator) {
-        this.event = event;
-        this.matchUserId = matchUserId;
-        this.matchName = matchName;
-        this.initiator = initiator;
-    }
+public record RandomMatchEvent(
+        String event,
+        UUID matchUserId,
+        String matchName,
+        Boolean isInitiator,
+        String role,
+        String matchId) {
 
     public static RandomMatchEvent waiting() {
-        return new RandomMatchEvent("WAITING", null, null, false);
+        return new RandomMatchEvent("WAITING", null, null, null, null, null);
     }
 
-    public static RandomMatchEvent left() {
-        return new RandomMatchEvent("LEFT", null, null, false);
+    public static RandomMatchEvent matched(UUID matchUserId, String matchName, boolean initiator, String matchId) {
+        return new RandomMatchEvent("MATCHED", matchUserId, matchName, initiator,
+                initiator ? "INITIATOR" : "RECEIVER", matchId);
     }
 
     public static RandomMatchEvent partnerLeft() {
-        return new RandomMatchEvent("PARTNER_LEFT", null, null, false);
+        return new RandomMatchEvent("PARTNER_LEFT", null, null, null, null, null);
     }
 
-    public static RandomMatchEvent matched(UUID matchUserId, String matchName, boolean initiator) {
-        return new RandomMatchEvent("MATCHED", matchUserId, matchName, initiator);
+    public static RandomMatchEvent left() {
+        return new RandomMatchEvent("LEFT", null, null, null, null, null);
     }
-
-    public String getEvent() { return event; }
-
-    public UUID getMatchUserId() { return matchUserId; }
-
-    public String getMatchName() { return matchName; }
-
-    @JsonProperty("isInitiator")
-    public boolean isInitiator() { return initiator; }
 }

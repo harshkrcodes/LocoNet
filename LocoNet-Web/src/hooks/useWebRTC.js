@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api from '../services/api';
+import api, { USER_KEY } from '../services/api';
 import { isConnected, publish, subscribe, useStompClient } from './useStompClient';
 
 /**
- * 1-on-1 audio/video calls.
+ * 1-on-1 audio/video calls (direct calls and random-match calls share this one hook).
  *   SEND      /app/webrtc.signal   WebRTCSignalDTO { type, receiverId, sdp?, candidate?, data? }
  *   SUBSCRIBE /user/queue/webrtc   WebRTCSignalDTO (senderId stamped by the server)
  * type: OFFER | ANSWER | ICE | CALL_REJECT | CALL_END
- * OFFER.data carries JSON { callType: 'AUDIO' | 'VIDEO' }; ICE.candidate is a JSON string.
+ * OFFER.data is JSON { callType: 'AUDIO' | 'VIDEO', random?: true }. `random` is set by the SERVER only when the
+ * two users are paired by random match; the receiver of such an OFFER auto-answers (no ring screen).
  */
 
 const ICE_SERVERS = [
@@ -23,6 +24,17 @@ if (import.meta.env.VITE_TURN_URL) {
 }
 
 const RING_TIMEOUT_MS = 45000;
+const CONNECT_TIMEOUT_MS = 25000; // after the answer: how long ICE may take before we give up
+const DISCONNECT_GRACE_MS = 8000;
+const EARLY_ICE_TTL_MS = 30000;
+
+function myUserId() {
+  try {
+    return String(JSON.parse(localStorage.getItem(USER_KEY))?.userId || '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
 
 function mediaErrorMessage(err) {
   if (!navigator.mediaDevices?.getUserMedia) return 'Calls need a secure (HTTPS) connection.';
@@ -43,7 +55,7 @@ export function useWebRTC() {
   useStompClient(); // keep the shared socket open app-wide so incoming calls ring on any page
 
   const [callState, setCallState] = useState('idle'); // idle | outgoing | incoming | connecting | active
-  const [call, setCall] = useState(null); // { peerId, peerName, callType, direction }
+  const [call, setCall] = useState(null); // { peerId, peerName, callType, direction, embedded }
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -57,11 +69,14 @@ export function useWebRTC() {
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingOfferRef = useRef(null);
-  const pendingIceRef = useRef([]);
+  const pendingIceRef = useRef([]); // ICE for the current call, held until remoteDescription is set
+  const earlyIceRef = useRef(new Map()); // senderId -> { at, list }: ICE that beat its OFFER here
   const ringTimerRef = useRef(null);
+  const connectTimerRef = useRef(null);
+  const disconnectTimerRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const loggedRef = useRef(false);
-  const autoAnswerRef = useRef(null); // random match: peer id whose OFFER is accepted automatically
+  const randomModeRef = useRef(false); // random match page is open: accept server-flagged random OFFERs
 
   const setPhase = useCallback((p) => {
     phaseRef.current = p;
@@ -74,20 +89,32 @@ export function useWebRTC() {
     noticeTimerRef.current = setTimeout(() => setNotice(''), 3000);
   }, []);
 
+  /** Returns false when the socket is down so callers can fail loudly instead of hanging on "Connecting…". */
   const sendSignal = useCallback(
     (type, receiverId, extra = {}) => publish('/app/webrtc.signal', { type, receiverId, ...extra }),
     []
   );
 
+  const clearTimers = () => {
+    clearTimeout(ringTimerRef.current);
+    clearTimeout(connectTimerRef.current);
+    clearTimeout(disconnectTimerRef.current);
+  };
+
   const cleanup = useCallback(
     (noticeText) => {
-      clearTimeout(ringTimerRef.current);
+      clearTimers();
       const pc = pcRef.current;
       if (pc) {
         pc.onicecandidate = null;
         pc.ontrack = null;
         pc.onconnectionstatechange = null;
-        pc.close();
+        pc.oniceconnectionstatechange = null;
+        try {
+          pc.close();
+        } catch {
+          /* already closed */
+        }
       }
       pcRef.current = null;
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -118,8 +145,7 @@ export function useWebRTC() {
     [setPhase]
   );
 
-  // Both sides log once the call connects, so the backend's call history (which unlocks
-  // video for this pair) is recorded no matter which direction it checks.
+  // Both sides log once the call connects so the backend's call history (which unlocks video) is recorded.
   const logCall = useCallback(() => {
     const c = callRef.current;
     if (!c || c.embedded || loggedRef.current) return; // random-match calls never unlock call permissions
@@ -127,9 +153,33 @@ export function useWebRTC() {
     api.post('/api/users/calls/log', { receiverId: c.peerId, callType: c.callType }).catch(() => {});
   }, []);
 
+  const markActive = useCallback(() => {
+    clearTimeout(connectTimerRef.current);
+    clearTimeout(disconnectTimerRef.current);
+    if (phaseRef.current !== 'active' && callRef.current) {
+      setPhase('active');
+      setActiveSince(Date.now());
+      logCall();
+    }
+  }, [logCall, setPhase]);
+
+  /** Give ICE a bounded time: a call must never sit on "Connecting…" forever. */
+  const armConnectTimeout = useCallback(
+    (peerId) => {
+      clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = setTimeout(() => {
+        if (callRef.current?.peerId === peerId && phaseRef.current !== 'active') {
+          sendSignal('CALL_END', peerId);
+          cleanup('Could not connect. Your network may be blocking direct calls.');
+        }
+      }, CONNECT_TIMEOUT_MS);
+    },
+    [cleanup, sendSignal]
+  );
+
   const createPeer = useCallback(
     (peerId) => {
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 2 });
       pcRef.current = pc;
 
       pc.onicecandidate = (e) => {
@@ -139,29 +189,42 @@ export function useWebRTC() {
       };
 
       pc.ontrack = (e) => {
-        if (!remoteStreamRef.current) remoteStreamRef.current = new MediaStream();
-        remoteStreamRef.current.addTrack(e.track);
-        setRemoteStream(remoteStreamRef.current);
+        let stream = e.streams?.[0];
+        if (!stream) {
+          stream = remoteStreamRef.current || new MediaStream();
+          stream.addTrack(e.track);
+        }
+        remoteStreamRef.current = stream;
+        setRemoteStream(stream);
       };
 
-      pc.onconnectionstatechange = () => {
+      const onState = () => {
         if (pcRef.current !== pc) return;
-        if (pc.connectionState === 'connected') {
-          if (phaseRef.current !== 'active') {
-            setPhase('active');
-            setActiveSince(Date.now());
-            logCall();
-          }
-        } else if (pc.connectionState === 'failed') {
+        const conn = pc.connectionState;
+        const ice = pc.iceConnectionState;
+        if (conn === 'connected' || ice === 'connected' || ice === 'completed') {
+          markActive();
+        } else if (conn === 'failed' || ice === 'failed') {
           sendSignal('CALL_END', peerId);
           cleanup('Connection failed');
+        } else if (conn === 'disconnected' || ice === 'disconnected') {
+          clearTimeout(disconnectTimerRef.current);
+          disconnectTimerRef.current = setTimeout(() => {
+            if (pcRef.current === pc && ['disconnected', 'failed'].includes(pc.iceConnectionState)) {
+              sendSignal('CALL_END', peerId);
+              cleanup('Connection lost');
+            }
+          }, DISCONNECT_GRACE_MS);
         }
       };
+      pc.onconnectionstatechange = onState;
+      pc.oniceconnectionstatechange = onState;
       return pc;
     },
-    [cleanup, logCall, sendSignal, setPhase]
+    [cleanup, markActive, sendSignal]
   );
 
+  /** Adds queued ICE once remoteDescription exists (never before - that throws and the candidate is lost). */
   const flushIce = useCallback(async () => {
     const pc = pcRef.current;
     if (!pc || !pc.remoteDescription) return;
@@ -171,15 +234,31 @@ export function useWebRTC() {
       try {
         await pc.addIceCandidate(cand);
       } catch {
-        /* stale candidate */
+        /* stale candidate from a cancelled attempt */
       }
     }
   }, []);
 
+  const stashEarlyIce = (senderId, cand) => {
+    const map = earlyIceRef.current;
+    const now = Date.now();
+    for (const [k, v] of map) if (now - v.at > EARLY_ICE_TTL_MS) map.delete(k);
+    const entry = map.get(senderId) || { at: now, list: [] };
+    if (entry.list.length < 50) entry.list.push(cand);
+    map.set(senderId, entry);
+  };
+
   // ---------- outgoing ----------
   const startCall = useCallback(
     async (peerId, peerName, callType, options = {}) => {
-      if (phaseRef.current !== 'idle') return;
+      if (phaseRef.current !== 'idle') {
+        if (options.embedded && callRef.current?.embedded) {
+          cleanup(); // leftover random-match call: reset and carry on
+        } else {
+          showNotice('Finish your current call first.');
+          return;
+        }
+      }
       if (!isConnected()) {
         showNotice('Not connected to the server yet. Try again in a moment.');
         return;
@@ -199,74 +278,33 @@ export function useWebRTC() {
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        sendSignal('OFFER', peerId, { sdp: offer.sdp, data: JSON.stringify({ callType }) });
+        if (callRef.current !== info) return;
+        if (!sendSignal('OFFER', peerId, { sdp: offer.sdp, data: JSON.stringify({ callType }) })) {
+          cleanup('Not connected to the server. Try again in a moment.');
+          return;
+        }
 
         ringTimerRef.current = setTimeout(() => {
           sendSignal('CALL_END', peerId);
-          cleanup('No answer');
+          cleanup(info.embedded ? 'Could not connect.' : 'No answer');
         }, RING_TIMEOUT_MS);
       } catch (err) {
-        cleanup(mediaErrorMessage(err));
+        if (callRef.current === info) cleanup(mediaErrorMessage(err));
       }
     },
     [begin, cleanup, createPeer, sendSignal, showNotice]
   );
 
   // ---------- incoming ----------
-  const onOffer = useCallback(
-    (sig) => {
-      if (phaseRef.current !== 'idle') {
-        sendSignal('CALL_REJECT', sig.senderId); // busy
-        return;
-      }
-      let meta = {};
-      try {
-        meta = JSON.parse(sig.data || '{}');
-      } catch {
-        /* legacy payload */
-      }
-      const callType = String(
-        meta.callType || (/m=video/.test(sig.sdp || '') ? 'VIDEO' : 'AUDIO')
-      ).toUpperCase();
-
-      const info = {
-        peerId: sig.senderId,
-        peerName: 'Incoming call',
-        callType,
-        direction: 'incoming',
-        embedded: autoAnswerRef.current === sig.senderId,
-      };
-      pendingOfferRef.current = sig.sdp;
-      pendingIceRef.current = [];
-      begin(info, 'incoming');
-
-      api
-        .get(`/api/users/${sig.senderId}`)
-        .then(({ data }) => {
-          if (callRef.current === info) {
-            const named = { ...info, peerName: data.fullName || info.peerName };
-            callRef.current = named;
-            setCall(named);
-          }
-        })
-        .catch(() => {});
-
-      ringTimerRef.current = setTimeout(() => {
-        sendSignal('CALL_REJECT', sig.senderId);
-        cleanup('Missed call');
-      }, RING_TIMEOUT_MS);
-    },
-    [begin, cleanup, sendSignal]
-  );
-
   const acceptCall = useCallback(async () => {
     const c = callRef.current;
     if (!c || phaseRef.current !== 'incoming') return;
     clearTimeout(ringTimerRef.current);
-    setPhase('connecting');
+    setPhase('connecting'); // synchronous guard against double taps
+    armConnectTimeout(c.peerId);
     try {
       const stream = await getMedia(c.callType);
-      if (!callRef.current) {
+      if (callRef.current?.peerId !== c.peerId) {
         stream.getTracks().forEach((t) => t.stop());
         return; // caller hung up while the permission prompt was open
       }
@@ -279,12 +317,81 @@ export function useWebRTC() {
       await flushIce();
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      sendSignal('ANSWER', c.peerId, { sdp: answer.sdp });
+      if (!sendSignal('ANSWER', c.peerId, { sdp: answer.sdp })) {
+        cleanup('Not connected to the server. Try again in a moment.');
+      }
     } catch (err) {
-      sendSignal('CALL_REJECT', c.peerId);
-      cleanup(mediaErrorMessage(err));
+      if (callRef.current) {
+        sendSignal('CALL_REJECT', c.peerId);
+        cleanup(mediaErrorMessage(err));
+      }
     }
-  }, [cleanup, createPeer, flushIce, sendSignal, setPhase]);
+  }, [armConnectTimeout, cleanup, createPeer, flushIce, sendSignal, setPhase]);
+
+  /** Returns true when the OFFER became the current call (and should be auto-accepted if `autoAccept`). */
+  const onOffer = useCallback(
+    (sig) => {
+      let meta = {};
+      try {
+        meta = JSON.parse(sig.data || '{}');
+      } catch {
+        /* legacy payload */
+      }
+      const random = meta.random === true;
+      const callType = String(meta.callType || (/m=video/.test(sig.sdp || '') ? 'VIDEO' : 'AUDIO')).toUpperCase();
+      const senderKey = String(sig.senderId).toLowerCase();
+      let autoAccept = random;
+
+      if (random && !randomModeRef.current) {
+        sendSignal('CALL_REJECT', sig.senderId); // not on the random page: never ring for a random pairing
+        return { accepted: false };
+      }
+
+      // Both people pressed Call at the same moment. Lower id keeps calling, higher id yields and answers.
+      const cur = callRef.current;
+      if (phaseRef.current === 'outgoing' && cur && String(cur.peerId).toLowerCase() === senderKey && !random) {
+        if (myUserId() && myUserId() < senderKey) return { accepted: false }; // I win: they will yield to my offer
+        cleanup(); // I yield: drop my own attempt silently (no CALL_END) and take their offer
+        autoAccept = true;
+      }
+
+      if (random && callRef.current?.embedded) cleanup(); // leftover state from the previous stranger
+
+      if (phaseRef.current !== 'idle') {
+        sendSignal('CALL_REJECT', sig.senderId); // busy
+        return { accepted: false };
+      }
+
+      const info = { peerId: sig.senderId, peerName: 'Incoming call', callType, direction: 'incoming', embedded: random };
+      pendingOfferRef.current = sig.sdp;
+      const early = earlyIceRef.current.get(senderKey);
+      earlyIceRef.current.delete(senderKey);
+      pendingIceRef.current = early ? early.list : [];
+      begin(info, 'incoming');
+
+      if (!random) {
+        api
+          .get(`/api/users/${sig.senderId}`)
+          .then(({ data }) => {
+            if (callRef.current === info) {
+              const named = { ...info, peerName: data.fullName || info.peerName };
+              callRef.current = named;
+              setCall(named);
+            }
+          })
+          .catch(() => {});
+      }
+
+      if (!autoAccept) {
+        ringTimerRef.current = setTimeout(() => {
+          sendSignal('CALL_REJECT', sig.senderId);
+          cleanup('Missed call');
+        }, RING_TIMEOUT_MS);
+      }
+      return { accepted: true, autoAccept };
+    },
+    [begin, cleanup, sendSignal]
+  );
 
   const rejectCall = useCallback(() => {
     const c = callRef.current;
@@ -303,12 +410,13 @@ export function useWebRTC() {
     [cleanup, sendSignal]
   );
 
-  // Random match: auto-accept the OFFER from the paired stranger (no ring screen).
-  const allowAutoAnswer = useCallback((peerId) => {
-    autoAnswerRef.current = peerId;
-  }, []);
-  const clearAutoAnswer = useCallback(() => {
-    autoAnswerRef.current = null;
+  /** Reads refs (not render state), so it is safe to call right after a state change. */
+  const endEmbeddedCall = useCallback(() => {
+    if (callRef.current?.embedded) hangup({ silent: true });
+  }, [hangup]);
+
+  const setRandomMode = useCallback((on) => {
+    randomModeRef.current = Boolean(on);
   }, []);
 
   // ---------- signaling dispatcher ----------
@@ -316,42 +424,47 @@ export function useWebRTC() {
     if (!sig?.type || !sig.senderId) return;
     try {
       const c = callRef.current;
+      const fromPeer = c && String(c.peerId).toLowerCase() === String(sig.senderId).toLowerCase();
       switch (sig.type) {
-        case 'OFFER':
-          onOffer(sig);
-          if (
-            autoAnswerRef.current &&
-            autoAnswerRef.current === sig.senderId &&
-            callRef.current?.peerId === sig.senderId &&
-            phaseRef.current === 'incoming'
-          ) {
-            acceptCall();
-          }
+        case 'OFFER': {
+          const res = onOffer(sig);
+          if (res.accepted && res.autoAccept) acceptCall();
           break;
+        }
         case 'ANSWER': {
           const pc = pcRef.current;
-          if (!c || c.peerId !== sig.senderId || !pc) return;
+          if (!fromPeer || !pc || pc.signalingState !== 'have-local-offer') return;
           clearTimeout(ringTimerRef.current);
           await pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
           if (phaseRef.current === 'outgoing') setPhase('connecting');
+          armConnectTimeout(sig.senderId);
           await flushIce();
           break;
         }
         case 'ICE': {
-          if (!c || c.peerId !== sig.senderId || !sig.candidate) return;
+          if (!sig.candidate) return;
           const cand = JSON.parse(sig.candidate);
+          if (!fromPeer) {
+            stashEarlyIce(String(sig.senderId).toLowerCase(), cand); // arrived before its OFFER
+            return;
+          }
           const pc = pcRef.current;
-          if (pc?.remoteDescription) await pc.addIceCandidate(cand);
-          else pendingIceRef.current.push(cand);
+          if (pc?.remoteDescription) {
+            try {
+              await pc.addIceCandidate(cand);
+            } catch {
+              /* stale candidate */
+            }
+          } else {
+            pendingIceRef.current.push(cand);
+          }
           break;
         }
         case 'CALL_REJECT':
-          if (c && c.peerId === sig.senderId) cleanup('Call declined');
+          if (fromPeer) cleanup(c.embedded ? null : 'Call declined');
           break;
         case 'CALL_END':
-          if (c && c.peerId === sig.senderId) {
-            cleanup(phaseRef.current === 'incoming' ? 'Missed call' : 'Call ended');
-          }
+          if (fromPeer) cleanup(c.embedded ? null : phaseRef.current === 'incoming' ? 'Missed call' : 'Call ended');
           break;
         default:
           break;
@@ -397,9 +510,9 @@ export function useWebRTC() {
     acceptCall,
     rejectCall,
     hangup,
+    endEmbeddedCall,
     toggleMute,
     toggleCamera,
-    allowAutoAnswer,
-    clearAutoAnswer,
+    setRandomMode,
   };
 }

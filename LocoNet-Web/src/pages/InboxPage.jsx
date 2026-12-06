@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Inbox, Loader2, RefreshCw, UserPlus, X } from 'lucide-react';
+import { Check, Inbox, Loader2, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useStompClient } from '../hooks/useStompClient';
@@ -62,6 +62,17 @@ export default function InboxPage() {
       setError(getErrorMessage(err));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  // DELETE /api/chat/conversations/{otherUserId} — hides the conversation for me only
+  const deleteChat = async (row) => {
+    if (!window.confirm(`Delete your chat with ${row.fullName || 'this user'}?`)) return;
+    try {
+      await api.delete(`/api/chat/conversations/${row.userId}`);
+      setInbox((prev) => prev.filter((r) => r.userId !== row.userId));
+    } catch (err) {
+      setError(getErrorMessage(err));
     }
   };
 
@@ -142,10 +153,10 @@ export default function InboxPage() {
         ) : (
           <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
             {inbox.map((row) => (
-              <li key={row.userId}>
+              <li key={row.userId} className="flex items-center hover:bg-slate-800/60">
                 <button
                   onClick={() => navigate(`/chat/${row.userId}`, { state: { name: row.fullName } })}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-800/60"
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600/25 font-bold text-indigo-300">
                     {(row.fullName || '?').charAt(0).toUpperCase()}
@@ -166,6 +177,14 @@ export default function InboxPage() {
                       )}
                     </div>
                   </div>
+                </button>
+                <button
+                  onClick={() => deleteChat(row)}
+                  className="mr-2 shrink-0 rounded-lg p-2 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
+                  aria-label="Delete chat"
+                  title="Delete chat"
+                >
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </li>
             ))}

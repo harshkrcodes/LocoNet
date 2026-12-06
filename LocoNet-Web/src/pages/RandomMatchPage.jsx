@@ -11,8 +11,9 @@ import { btnPrimary, inputCls } from '../utils/ui';
  *   SEND      /app/random.chat            { content }          (ephemeral, never stored)
  *   SUBSCRIBE /user/queue/random          { event, matchUserId, matchName, isInitiator }
  *   SUBSCRIBE /user/queue/random-chat     { content, senderId, sentAt }
- * After MATCHED, the initiator sends the WebRTC OFFER over the normal /app/webrtc.signal
- * pipeline; the other side auto-answers (embedded call — no ring screen, no call-history logging).
+ * After MATCHED the server-assigned INITIATOR sends the WebRTC OFFER over the normal /app/webrtc.signal
+ * pipeline; the RECEIVER only waits and auto-answers (embedded call — no ring screen, no call-history logging).
+ * The server stamps random OFFERs, so no client-side ordering assumptions are needed.
  */
 export default function RandomMatchPage() {
   const call = useCall();
@@ -29,11 +30,13 @@ export default function RandomMatchPage() {
   const localRef = useRef(null);
   const bottomRef = useRef(null);
   const startTimer = useRef(null);
+  const connectWatchdog = useRef(null);
 
   // Latest values for the long-lived STOMP callbacks
   const callRef = useRef(call);
   callRef.current = call;
   const matchRef = useRef(null);
+  const nextRef = useRef(() => {});
   const phaseRef = useRef('idle');
   phaseRef.current = phase;
   const modeRef = useRef(mode);
@@ -46,9 +49,8 @@ export default function RandomMatchPage() {
 
   const endCallQuietly = () => {
     clearTimeout(startTimer.current);
-    const c = callRef.current;
-    c.clearAutoAnswer();
-    if (c.callState !== 'idle' && c.call?.embedded) c.hangup({ silent: true });
+    clearTimeout(connectWatchdog.current);
+    callRef.current.endEmbeddedCall(); // ref-based: works even before React re-renders
   };
 
   const resetMatch = () => {
@@ -67,22 +69,31 @@ export default function RandomMatchPage() {
           break;
 
         case 'MATCHED': {
-          const m = { id: evt.matchUserId, name: evt.matchName || 'Stranger', isInitiator: !!evt.isInitiator };
+          const initiator = evt.role ? evt.role === 'INITIATOR' : Boolean(evt.isInitiator ?? evt.initiator);
+          const m = { id: evt.matchUserId, name: evt.matchName || 'Stranger', isInitiator: initiator, matchId: evt.matchId };
+          endCallQuietly(); // clear anything left from the previous stranger before starting fresh
           matchRef.current = m;
           setMatch(m);
           setMessages([]);
           setError('');
           setPhase('matched');
-          callRef.current.allowAutoAnswer(m.id); // be ready for their OFFER
           if (m.isInitiator) {
-            // small delay so the partner has processed MATCHED and is ready to auto-answer
+            // Strict roles: only the initiator creates and sends the OFFER; the receiver just waits and answers.
             clearTimeout(startTimer.current);
             startTimer.current = setTimeout(() => {
               if (matchRef.current?.id === m.id) {
                 callRef.current.startCall(m.id, m.name, modeRef.current, { embedded: true });
               }
-            }, 900);
+            }, 250);
           }
+          // Safety net: never sit on "Connecting…" forever - move on to someone else.
+          clearTimeout(connectWatchdog.current);
+          connectWatchdog.current = setTimeout(() => {
+            if (matchRef.current?.id === m.id && callRef.current.callState !== 'active') {
+              setError('Could not connect the call. Finding someone else…');
+              nextRef.current();
+            }
+          }, 30000);
           break;
         }
 
@@ -92,6 +103,7 @@ export default function RandomMatchPage() {
           break;
 
         case 'LEFT':
+          endCallQuietly();
           setPhase('idle');
           break;
 
@@ -125,13 +137,18 @@ export default function RandomMatchPage() {
     };
   }, [subscribe]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Random mode lets the hook auto-answer server-flagged random OFFERs, and only while this page is open.
+  useEffect(() => {
+    callRef.current.setRandomMode(true);
+    return () => callRef.current.setRandomMode(false);
+  }, []);
+
   // Leaving the page = leaving the queue / partner
   useEffect(
     () => () => {
       clearTimeout(startTimer.current);
-      const c = callRef.current;
-      c.clearAutoAnswer();
-      if (c.callState !== 'idle' && c.call?.embedded) c.hangup({ silent: true });
+      clearTimeout(connectWatchdog.current);
+      callRef.current.endEmbeddedCall();
       if (phaseRef.current !== 'idle') publish('/app/random.leave', {});
     },
     [publish]
@@ -164,6 +181,7 @@ export default function RandomMatchPage() {
   };
 
   const next = () => {
+    if (phaseRef.current === 'idle') return;
     endCallQuietly();
     resetMatch();
     if (!publish('/app/random.next', {})) {
@@ -174,6 +192,8 @@ export default function RandomMatchPage() {
     setError('');
     setPhase('searching');
   };
+
+  nextRef.current = next;
 
   const stop = () => {
     endCallQuietly();

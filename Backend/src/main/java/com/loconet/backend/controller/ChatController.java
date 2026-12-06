@@ -1,67 +1,87 @@
-// File: Backend/src/main/java/com/loconet/backend/controller/ChatController.java
-// UPDATED — society membership lockdown:
-//  - getSocietyHistory now takes @AuthenticationPrincipal and passes it to
-//    ChatService.getSocietyHistory() as the requester to check membership
-//    against (was previously open to any authenticated user for any
-//    societyId).
-//  - Added a @MessageExceptionHandler for NotSocietyMemberException. Without
-//    it, a rejected STOMP SEND to /app/society.chat would just throw,
-//    Spring would log it, and the sender would get no feedback at all —
-//    not true 403 semantics, which is what @ResponseStatus gives us for
-//    the REST paths. This sends the rejection back to just that sender's
-//    /user/queue/errors.
 package com.loconet.backend.controller;
 
 import com.loconet.backend.dto.ChatMessageDTO;
 import com.loconet.backend.dto.SocietyMessageDTO;
 import com.loconet.backend.exception.NotSocietyMemberException;
 import com.loconet.backend.security.StompPrincipalResolver;
-import com.loconet.backend.service.AiService;
 import com.loconet.backend.service.ChatService;
+import com.loconet.backend.service.ConnectionService;
+import com.loconet.backend.service.ProfanityFilterService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
 public class ChatController {
 
+    private static final String QUEUE_MESSAGES = "/queue/messages";
+    private static final String QUEUE_DELETIONS = "/queue/message-deletions";
+
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
-    private final AiService aiService;
+    private final ConnectionService connectionService;
+    private final ProfanityFilterService profanityFilter;
 
-    public ChatController(ChatService chatService, SimpMessagingTemplate messagingTemplate, AiService aiService) {
+    public ChatController(ChatService chatService,
+                          SimpMessagingTemplate messagingTemplate,
+                          ConnectionService connectionService,
+                          ProfanityFilterService profanityFilter) {
         this.chatService = chatService;
         this.messagingTemplate = messagingTemplate;
-        this.aiService = aiService;
+        this.connectionService = connectionService;
+        this.profanityFilter = profanityFilter;
     }
 
     // ---- 1-on-1 ----
 
+    /**
+     * SEND /app/chat  ChatMessageDTO { receiverId, content }.
+     * Rejected (error text on /user/queue/errors, nothing saved) when the text is empty or abusive,
+     * or when either user has blocked the other.
+     */
     @MessageMapping("/chat")
     public void handleChatMessage(ChatMessageDTO incoming, Principal principal) {
         UUID senderId = StompPrincipalResolver.resolveUserId(principal);
 
+        if (incoming == null || incoming.getReceiverId() == null) {
+            throw new IllegalArgumentException("Receiver is required.");
+        }
+        UUID receiverId = incoming.getReceiverId();
+        if (senderId.equals(receiverId)) {
+            throw new IllegalArgumentException("You can't message yourself.");
+        }
+        String content = incoming.getContent() == null ? "" : incoming.getContent().trim();
+        if (content.isEmpty()) {
+            throw new IllegalArgumentException("Message cannot be empty.");
+        }
+
+        profanityFilter.assertClean(content);
+        connectionService.assertNotBlocked(senderId, receiverId);
+
         ChatMessageDTO verified = ChatMessageDTO.builder()
                 .senderId(senderId)
-                .receiverId(incoming.getReceiverId())
-                .content(incoming.getContent())
+                .receiverId(receiverId)
+                .content(content)
                 .build();
 
         ChatMessageDTO saved = chatService.saveMessage(verified);
 
         messagingTemplate.convertAndSendToUser(
                 saved.getReceiverId().toString(),
-                "/queue/messages",
+                QUEUE_MESSAGES,
                 saved
         );
     }
@@ -74,22 +94,46 @@ public class ChatController {
         return ResponseEntity.ok(chatService.getChatHistory(currentUserId, otherUserId));
     }
 
+    /**
+     * DELETE own message (removed for both people). 204 deleted - 403 not yours - 404 unknown.
+     * Both participants get { messageId, senderId, receiverId } on /user/queue/message-deletions.
+     */
+    @DeleteMapping("/api/chat/messages/{messageId}")
+    public ResponseEntity<Void> deleteMessage(
+            @AuthenticationPrincipal UUID currentUserId,
+            @PathVariable UUID messageId
+    ) {
+        ChatMessageDTO deleted = chatService.deleteOwnMessage(currentUserId, messageId);
+        Map<String, Object> event = Map.of(
+                "messageId", messageId,
+                "senderId", deleted.getSenderId(),
+                "receiverId", deleted.getReceiverId());
+        messagingTemplate.convertAndSendToUser(deleted.getReceiverId().toString(), QUEUE_DELETIONS, event);
+        messagingTemplate.convertAndSendToUser(deleted.getSenderId().toString(), QUEUE_DELETIONS, event);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** "Delete chat": clears the conversation for the caller only; the other person keeps theirs. */
+    @DeleteMapping("/api/chat/conversations/{otherUserId}")
+    public ResponseEntity<Void> deleteConversation(
+            @AuthenticationPrincipal UUID currentUserId,
+            @PathVariable UUID otherUserId
+    ) {
+        chatService.hideConversation(currentUserId, otherUserId);
+        return ResponseEntity.noContent().build();
+    }
+
     // ---- Society / group chat ----
 
     /**
-     * senderId still comes from the Principal (Phase 6 identity-trust
-     * pass), and ChatService now additionally verifies that sender is a
-     * verified member of the target societyId before saving — see
-     * handleSocietyChatException() below for what happens when they're not.
+     * senderId still comes from the Principal, and ChatService verifies that sender is a
+     * verified member of the target societyId before saving - see handleSocietyChatException().
      */
     @MessageMapping("/society.chat")
     public void handleSocietyChatMessage(SocietyMessageDTO incoming, Principal principal) {
         UUID senderId = StompPrincipalResolver.resolveUserId(principal);
 
-        // Same abuse filter as /app/society.room.send — rejected before saving.
-        if (aiService.isToxic(incoming.getContent())) {
-            throw new IllegalArgumentException(AiService.TOXIC_MESSAGE);
-        }
+        profanityFilter.assertClean(incoming.getContent());
 
         SocietyMessageDTO verified = SocietyMessageDTO.builder()
                 .societyId(incoming.getSocietyId())
@@ -106,11 +150,8 @@ public class ChatController {
     }
 
     /**
-     * Catches NotSocietyMemberException thrown anywhere during handling of
-     * a @MessageMapping method in this controller (i.e. from
-     * ChatService.saveSocietyMessage's membership check). @SendToUser
-     * routes the return value to this session's own /user/queue/errors —
-     * only the rejected sender sees it, nothing broadcasts to the society.
+     * Routes a rejected STOMP SEND (not a member, blocked, abusive text...) back to the sender's own
+     * /user/queue/errors - nothing is broadcast to the other participants.
      */
     @MessageExceptionHandler({NotSocietyMemberException.class, IllegalArgumentException.class})
     @SendToUser("/queue/errors")
@@ -118,11 +159,7 @@ public class ChatController {
         return ex.getMessage();
     }
 
-    /**
-     * Requester must themselves be a verified member of societyId to read
-     * its history — previously any authenticated user could pass any
-     * societyId here.
-     */
+    /** Requester must themselves be a verified member of societyId to read its history. */
     @GetMapping("/api/society-chat/history")
     public ResponseEntity<List<SocietyMessageDTO>> getSocietyHistory(
             @AuthenticationPrincipal UUID currentUserId,

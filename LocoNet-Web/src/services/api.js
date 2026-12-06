@@ -9,7 +9,7 @@ const baseURL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').r
 const api = axios.create({
   baseURL,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 20000,
+  timeout: 60000, // Render free tier cold starts can take ~50s
 });
 
 // Public endpoints must NOT carry a (possibly stale) bearer token.

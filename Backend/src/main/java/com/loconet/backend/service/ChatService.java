@@ -8,17 +8,23 @@ package com.loconet.backend.service;
 import com.loconet.backend.dto.ChatMessageDTO;
 import com.loconet.backend.dto.SocietyMessageDTO;
 import com.loconet.backend.entity.ChatMessage;
+import com.loconet.backend.entity.ConversationState;
 import com.loconet.backend.entity.MessageStatus;
 import com.loconet.backend.entity.SocietyMessage;
 import com.loconet.backend.exception.NotSocietyMemberException;
+import com.loconet.backend.exception.ResourceNotFoundException;
 import com.loconet.backend.repository.ChatMessageRepository;
+import com.loconet.backend.repository.ConversationStateRepository;
 import com.loconet.backend.repository.SocietyMessageRepository;
 import com.loconet.backend.repository.UserSocietyRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -34,13 +40,16 @@ public class ChatService {
     private final ChatMessageRepository chatMessageRepository;
     private final SocietyMessageRepository societyMessageRepository;
     private final UserSocietyRepository userSocietyRepository;
+    private final ConversationStateRepository conversationStateRepository;
 
     public ChatService(ChatMessageRepository chatMessageRepository,
                         SocietyMessageRepository societyMessageRepository,
-                        UserSocietyRepository userSocietyRepository) {
+                        UserSocietyRepository userSocietyRepository,
+                        ConversationStateRepository conversationStateRepository) {
         this.chatMessageRepository = chatMessageRepository;
         this.societyMessageRepository = societyMessageRepository;
         this.userSocietyRepository = userSocietyRepository;
+        this.conversationStateRepository = conversationStateRepository;
     }
 
     // ---- 1-on-1 (unchanged) ----
@@ -56,15 +65,58 @@ public class ChatService {
                 .build();
 
         ChatMessage saved = chatMessageRepository.save(message);
+        // a new message revives a conversation either side had deleted
+        conversationStateRepository.unhideBetween(incoming.getSenderId(), incoming.getReceiverId());
         return toDto(saved);
     }
 
     @Transactional(readOnly = true)
     public List<ChatMessageDTO> getChatHistory(UUID userAId, UUID userBId) {
+        LocalDateTime clearedAt = conversationStateRepository.findByUserIdAndOtherUserId(userAId, userBId)
+                .map(ConversationState::getClearedAt)
+                .orElse(null);
         return chatMessageRepository.findChatHistory(userAId, userBId)
                 .stream()
+                .filter(m -> clearedAt == null || (m.getTimestamp() != null && m.getTimestamp().isAfter(clearedAt)))
                 .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Deletes one of the caller's own messages (for both participants).
+     * @return the deleted message's identifiers so the controller can broadcast the removal.
+     */
+    @Transactional
+    public ChatMessageDTO deleteOwnMessage(UUID currentUserId, UUID messageId) {
+        ChatMessage message = chatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        if (!currentUserId.equals(message.getSenderId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only delete your own messages.");
+        }
+        ChatMessageDTO dto = toDto(message);
+        chatMessageRepository.delete(message);
+        return dto;
+    }
+
+    /** "Delete chat": clears history and hides the conversation for {@code me} only. */
+    @Transactional
+    public void hideConversation(UUID me, UUID other) {
+        if (me.equals(other)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid conversation.");
+        }
+        ConversationState state = conversationStateRepository.findByUserIdAndOtherUserId(me, other)
+                .orElseGet(() -> ConversationState.builder().userId(me).otherUserId(other).build());
+        state.setClearedAt(LocalDateTime.now());
+        state.setHidden(true);
+        conversationStateRepository.save(state);
+    }
+
+    /** Lower-cased ids of the people whose conversation {@code me} has deleted and not revived. */
+    @Transactional(readOnly = true)
+    public Set<String> getHiddenPartnerIds(UUID me) {
+        return conversationStateRepository.findByUserIdAndHiddenTrue(me).stream()
+                .map(s -> s.getOtherUserId().toString().toLowerCase())
+                .collect(Collectors.toSet());
     }
 
     private ChatMessageDTO toDto(ChatMessage message) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Building2, Check, Loader2, LocateFixed, LogIn, LogOut, MapPinned, Plus, RefreshCw, Send, Users, X,
+  ArrowLeft, Building2, Check, Loader2, LocateFixed, LogIn, LogOut, Plus, RefreshCw, Send, Trash2, Users, X,
 } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -47,7 +47,27 @@ function RoomChat({ room, meId, onBack, onLeave }) {
     () => subscribe(`/topic/society/${room.id}`, (msg) => setMessages((prev) => mergeById(prev, [msg]))),
     [subscribe, room.id]
   );
+  // Live deletions: /topic/society/{societyId}/deleted -> { messageId, societyId }
+  useEffect(
+    () =>
+      subscribe(`/topic/society/${room.id}/deleted`, (evt) => {
+        if (evt?.messageId) setMessages((prev) => prev.filter((m) => m.id !== evt.messageId));
+      }),
+    [subscribe, room.id]
+  );
   useEffect(() => subscribe('/user/queue/errors', (payload) => setError(errorText(payload))), [subscribe]);
+
+  // DELETE /api/societies/rooms/{societyId}/messages/{messageId} (own messages only)
+  const deleteMessage = async (m) => {
+    if (!window.confirm('Delete this message for everyone?')) return;
+    try {
+      await api.delete(`/api/societies/rooms/${room.id}/messages/${m.id}`);
+      setMessages((prev) => prev.filter((x) => x.id !== m.id));
+    } catch (err) {
+      if (err?.response?.status === 404) setMessages((prev) => prev.filter((x) => x.id !== m.id));
+      else setError(getErrorMessage(err));
+    }
+  };
 
   // SocietyMessageDTO only has senderId -> resolve display names lazily via GET /api/users/{id}
   useEffect(() => {
@@ -126,9 +146,14 @@ function RoomChat({ room, meId, onBack, onLeave }) {
                     </p>
                   )}
                   <p className="whitespace-pre-wrap break-words">{m.content}</p>
-                  <p className={`mt-1 text-right text-[10px] ${mine ? 'text-indigo-200' : 'text-slate-500'}`}>
-                    {formatTime(m.timestamp)}
-                  </p>
+                  <div className={`mt-1 flex items-center justify-end gap-2 text-[10px] ${mine ? 'text-indigo-200' : 'text-slate-500'}`}>
+                    {mine && (
+                      <button onClick={() => deleteMessage(m)} className="opacity-70 transition hover:opacity-100" aria-label="Delete message" title="Delete message">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                    <span>{formatTime(m.timestamp)}</span>
+                  </div>
                 </div>
               </div>
             );
@@ -159,7 +184,7 @@ function RoomChat({ room, meId, onBack, onLeave }) {
 /* ------------------------------------------------------------------ */
 export default function RoomsPage() {
   const { user } = useAuth();
-  const { location, locating, error: locError, chooseGps, chooseDemo } = useUserLocation();
+  const { location, locating, error: locError, fixCount, chooseGps } = useUserLocation();
 
   const [radius, setRadius] = useState(5000);
   const [rooms, setRooms] = useState([]);
@@ -190,7 +215,7 @@ export default function RoomsPage() {
 
   useEffect(() => {
     fetchRooms();
-  }, [fetchRooms]);
+  }, [fetchRooms, fixCount]);
 
   // POST /api/societies/rooms/{societyId}/join  SocietyRoomRequest { latitude, longitude }
   const join = async (room) => {
@@ -256,9 +281,6 @@ export default function RoomsPage() {
             Rooms nearby
           </h1>
           <div className="flex gap-2">
-            <button onClick={fetchRooms} disabled={!location || loading} className={btnGhost} title="Refresh">
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
             <button onClick={() => setShowCreate((v) => !v)} disabled={!location} className={btnGhost}>
               <Plus className="h-4 w-4" />
               New
@@ -274,21 +296,18 @@ export default function RoomsPage() {
               My location
             </button>
             <button
-              onClick={chooseDemo}
-              className={
-                'inline-flex flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition ' +
-                (location?.source === 'demo'
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800')
-              }
+              onClick={chooseGps}
+              disabled={locating || loading}
+              className={`${btnGhost} shrink-0 px-3`}
+              title="Refresh location and nearby rooms"
+              aria-label="Refresh"
             >
-              <MapPinned className="h-4 w-4" />
-              Demo Hub
+              <RefreshCw className={`h-4 w-4 ${locating || loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
           {location ? (
             <p className="text-[11px] text-slate-500">
-              {location.source === 'demo' ? 'Demo hub' : 'GPS'} · {location.lat.toFixed(4)}, {location.lon.toFixed(4)}
+              GPS · {location.lat.toFixed(4)}, {location.lon.toFixed(4)}
             </p>
           ) : (
             <p className="text-[11px] text-slate-500">Pick a location to find rooms around you.</p>

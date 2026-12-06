@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Ban, Check, CheckCheck, Loader2, Lock, Phone, Quote, Send, Video, X } from 'lucide-react';
+import { ArrowLeft, Ban, Check, CheckCheck, Loader2, Lock, Phone, Quote, Send, Trash2, Video, X } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCall } from '../context/CallContext.jsx';
@@ -36,7 +36,7 @@ function Ticks({ state }) {
   return <CheckCheck className="h-3.5 w-3.5 text-sky-300" aria-label="Read" />;
 }
 
-function Bubble({ msg, mine, tick }) {
+function Bubble({ msg, mine, tick, onDelete }) {
   const m = QUOTE_RE.exec(msg.content || '');
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
@@ -53,6 +53,11 @@ function Bubble({ msg, mine, tick }) {
         )}
         <p className="whitespace-pre-wrap break-words">{m ? m[2] : msg.content}</p>
         <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-indigo-200' : 'text-slate-500'}`}>
+          {mine && onDelete && !isLocal(msg) && (
+            <button onClick={() => onDelete(msg)} className="opacity-70 transition hover:opacity-100" aria-label="Delete message" title="Delete message">
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
           <span>{formatTime(msg.timestamp)}</span>
           {mine && tick && <Ticks state={tick} />}
         </div>
@@ -166,6 +171,16 @@ export default function ChatPage() {
     [subscribe, peerId, refreshPerms, loadHistory]
   );
 
+  // Live deletions (mine from another tab, or the other person's): { messageId, senderId, receiverId }
+  useEffect(
+    () =>
+      subscribe('/user/queue/message-deletions', (evt) => {
+        if (!evt?.messageId) return;
+        setMessages((prev) => prev.filter((m) => !sameId(m.id, evt.messageId)));
+      }),
+    [subscribe]
+  );
+
   // Rejected STOMP SENDs arrive here
   useEffect(() => subscribe('/user/queue/errors', (payload) => setError(errorText(payload))), [subscribe]);
 
@@ -243,11 +258,35 @@ export default function ChatPage() {
     call.startCall(peerId, peerName || 'Contact', type);
   };
 
-  // POST /api/users/block/{targetId}
+  // DELETE /api/chat/messages/{messageId} — own messages only; the other side is updated over STOMP
+  const deleteMessage = async (msg) => {
+    if (!window.confirm('Delete this message for everyone?')) return;
+    try {
+      await api.delete(`/api/chat/messages/${msg.id}`);
+      setMessages((prev) => prev.filter((m) => !sameId(m.id, msg.id)));
+    } catch (err) {
+      if (err?.response?.status === 404) setMessages((prev) => prev.filter((m) => !sameId(m.id, msg.id)));
+      else setError(getErrorMessage(err));
+    }
+  };
+
+  // DELETE /api/chat/conversations/{otherUserId} — clears + hides this chat for me only
+  const deleteChat = async () => {
+    if (!window.confirm(`Delete your chat with ${peerName || 'this user'}? This only removes it for you.`)) return;
+    try {
+      await api.delete(`/api/chat/conversations/${peerId}`);
+      navigate('/inbox', { replace: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  // POST /api/users/block/{targetId}, then the conversation is removed from my inbox as well
   const blockUser = async () => {
-    if (!window.confirm(`Block ${peerName || 'this user'}? You can unblock them later from your profile.`)) return;
+    if (!window.confirm(`Block ${peerName || 'this user'} and delete this chat? You can unblock them later from your profile.`)) return;
     try {
       await api.post(`/api/users/block/${peerId}`);
+      await api.delete(`/api/chat/conversations/${peerId}`).catch(() => {});
       navigate('/inbox', { replace: true });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -295,6 +334,9 @@ export default function ChatPage() {
           <Video className="h-5 w-5" />
           {!perms.canVideoCall && <Lock className="absolute -right-0.5 -top-0.5 h-3 w-3" />}
         </button>
+        <button onClick={deleteChat} className="rounded-lg p-2 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label="Delete chat" title="Delete chat">
+          <Trash2 className="h-5 w-5" />
+        </button>
         <button onClick={blockUser} className="rounded-lg p-2 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label="Block user" title="Block user">
           <Ban className="h-5 w-5" />
         </button>
@@ -322,7 +364,7 @@ export default function ChatPage() {
                 <span className="rounded-full bg-slate-800 px-3 py-1 text-[11px] font-medium text-slate-400">{it.label}</span>
               </div>
             ) : (
-              <Bubble key={it.id} msg={it.msg} mine={it.mine} tick={it.tick} />
+              <Bubble key={it.id} msg={it.msg} mine={it.mine} tick={it.tick} onDelete={deleteMessage} />
             )
           )
         )}

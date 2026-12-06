@@ -13,6 +13,7 @@ import com.loconet.backend.entity.Block;
 import com.loconet.backend.repository.CallHistoryRepository;
 import com.loconet.backend.repository.UserRepository;
 import com.loconet.backend.repository.BlockRepository;
+import com.loconet.backend.event.UserBlockedEvent;
 
 import lombok.extern.slf4j.Slf4j;
 import org.locationtech.jts.geom.Coordinate;
@@ -20,6 +21,7 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,20 +41,35 @@ public class UserService {
     private final BlockRepository blockRepository;
     private final CallHistoryRepository callHistoryRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ProfanityFilterService profanityFilter;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public UserService(UserRepository userRepository,
                        BlockRepository blockRepository,
                        CallHistoryRepository callHistoryRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       ProfanityFilterService profanityFilter,
+                       ApplicationEventPublisher eventPublisher) {
         this.userRepository = userRepository;
         this.blockRepository = blockRepository;
         this.callHistoryRepository = callHistoryRepository;
         this.passwordEncoder = passwordEncoder;
+        this.profanityFilter = profanityFilter;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
     public UserDTO registerUser(UserRegistrationRequest request) {
+        profanityFilter.assertClean(request.getFullName(), "Full name");
+        profanityFilter.assertEmailClean(request.getEmail());
+        profanityFilter.assertClean(request.getOrganization(), "Organization");
+        if (request.getInterests() != null) {
+            for (String interest : request.getInterests()) {
+                profanityFilter.assertClean(interest, "Interests");
+            }
+        }
+
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new DuplicateResourceException("An account with email " + request.getEmail() + " already exists");
         }
@@ -87,6 +104,13 @@ public class UserService {
     public UserDTO updateProfile(UUID userId, ProfileUpdateRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
+
+        profanityFilter.assertClean(request.getOrganization(), "Organization");
+        if (request.getInterests() != null) {
+            for (String interest : request.getInterests()) {
+                profanityFilter.assertClean(interest, "Interests");
+            }
+        }
 
         if (request.getOrganization() != null) {
             user.setOrganization(request.getOrganization());
@@ -124,6 +148,8 @@ public class UserService {
             blockRepository.save(block);
             log.info("User {} blocked User {}", blockerId, targetId);
         }
+        // Ends an active random-match pair / call between the two users (listeners run synchronously).
+        eventPublisher.publishEvent(new UserBlockedEvent(blockerId, targetId));
     }
 
     @Transactional

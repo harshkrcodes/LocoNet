@@ -66,6 +66,11 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             // ChatController route correctly — the session's user is now
             // the verified JWT subject, not a client-asserted query param.
             accessor.setUser(authToken);
+        } else if (accessor != null
+                && (StompCommand.SEND.equals(accessor.getCommand()) || StompCommand.SUBSCRIBE.equals(accessor.getCommand()))
+                && accessor.getUser() == null) {
+            // A frame without a CONNECT-authenticated session must never reach a controller (StompPrincipalResolver NPE).
+            throw new MessagingException("Not authenticated");
         }
 
         return message;

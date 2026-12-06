@@ -2,7 +2,7 @@ package com.loconet.backend.controller;
 
 import com.loconet.backend.dto.ShoutRequest;
 import com.loconet.backend.dto.ShoutResponse;
-import com.loconet.backend.service.AiService;
+import com.loconet.backend.service.ProfanityFilterService;
 import com.loconet.backend.service.ShoutDeletionService;
 import com.loconet.backend.service.ShoutService;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +29,7 @@ public class ShoutController {
 
     private final ShoutService shoutService;
     private final ShoutDeletionService shoutDeletionService;
-    private final AiService aiService;
+    private final ProfanityFilterService profanityFilter;
 
     /**
      * Endpoint to broadcast a new shout to nearby users.
@@ -37,10 +37,10 @@ public class ShoutController {
      */
     @PostMapping
     public ResponseEntity<?> createShout(@RequestBody ShoutRequest request, Principal principal) {
-        if (aiService.isToxic(request.getContent())) {
+        if (profanityFilter.containsProfanity(request.getContent())) {
             return ResponseEntity.badRequest().body(Map.of(
-                    "error", "TOXIC_CONTENT",
-                    "message", AiService.TOXIC_MESSAGE));
+                    "error", "PROFANITY_DETECTED",
+                    "message", ProfanityFilterService.MESSAGE_BLOCKED));
         }
         ShoutResponse created = shoutService.createShout(principal.getName(), request);
         return ResponseEntity.ok(withEpoch(created));

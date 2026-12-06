@@ -158,6 +158,20 @@ public class SocietyRoomService {
         return toMessageDto(saved);
     }
 
+    /** Author-only delete. A message that belongs to another room is reported as "not found". */
+    @Transactional
+    public void deleteOwnMessage(UUID userId, UUID societyId, UUID messageId) {
+        SocietyMessage message = societyMessageRepository.findById(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        if (!societyId.equals(message.getSocietyId())) {
+            throw new ResourceNotFoundException("Message not found.");
+        }
+        if (!userId.equals(message.getSenderId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only delete your own messages.");
+        }
+        societyMessageRepository.delete(message);
+    }
+
     private Society findSociety(UUID societyId) {
         return societyRepository.findById(societyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Society not found: " + societyId));

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, Lock, LogOut, Save, ShieldOff, User } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext.jsx';
-import { parseServerDate } from '../utils/time';
+import { formatDate } from '../utils/time';
 import { btnGhost, btnPrimary, inputCls } from '../utils/ui';
 import GetAppButton from '../components/GetAppButton.jsx';
 
@@ -146,7 +146,7 @@ export default function ProfilePage() {
           <Row label="Phone" value={me?.phoneNumber} />
           <Row label="Hometown" value={[me?.hometown, me?.state].filter(Boolean).join(', ')} />
           <Row label="Home society" value={me?.defaultSocietyName} />
-          <Row label="Member since" value={parseServerDate(me?.createdAt)?.toLocaleDateString()} />
+          <Row label="Member since" value={formatDate(me?.createdAt)} />
         </div>
       </section>
 

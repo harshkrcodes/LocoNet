@@ -6,6 +6,7 @@ import com.loconet.backend.dto.UserDTO;
 import com.loconet.backend.dto.UserRegistrationRequest;
 import com.loconet.backend.dto.UserSummaryDTO;
 import com.loconet.backend.dto.CallPermissionDTO;
+import com.loconet.backend.service.ProfanityFilterService;
 import com.loconet.backend.service.UserBioService;
 import com.loconet.backend.service.UserService;
 import com.loconet.backend.repository.ChatMessageRepository;
@@ -29,16 +30,19 @@ public class UserController {
     private final UserBioService userBioService;
     private final ChatMessageRepository chatRepository;
     private final CallHistoryRepository callHistoryRepository;
+    private final ProfanityFilterService profanityFilter;
 
     @Autowired
     public UserController(UserService userService,
                           UserBioService userBioService,
                           ChatMessageRepository chatRepository,
-                          CallHistoryRepository callHistoryRepository) {
+                          CallHistoryRepository callHistoryRepository,
+                          ProfanityFilterService profanityFilter) {
         this.userService = userService;
         this.userBioService = userBioService;
         this.chatRepository = chatRepository;
         this.callHistoryRepository = callHistoryRepository;
+        this.profanityFilter = profanityFilter;
     }
 
     @PostMapping("/register")
@@ -75,6 +79,8 @@ public class UserController {
             @Valid @RequestBody ProfileUpdateRequest request,
             Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
+        // Checked before anything is saved so a rejected bio can't leave a half-applied update.
+        profanityFilter.assertClean(request.getBio(), "Bio");
         UserDTO updatedUser = userService.updateProfile(userId, request);
 
         // bio: null = unchanged, "" = clear, otherwise sanitized + stored (max 300 chars)

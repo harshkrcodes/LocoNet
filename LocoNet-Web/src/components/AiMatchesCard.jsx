@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Loader2, MessageCircle, RefreshCw, Sparkles } from 'lucide-react';
-import api, { getErrorMessage } from '../services/api';
+import api from '../services/api';
 import { formatDistance } from '../utils/location';
 
 const scoreCls = (s) =>
@@ -13,7 +13,7 @@ const scoreCls = (s) =>
 
 /**
  * AI Smart Matches — GET /api/ai/matches?lat&lon&radiusMeters
- * -> [{ userId, fullName, intent, userTier, distanceInMeters, matchScore, reason, source }]
+ * -> [{ userId, fullName, intent, userTier, distanceInMeters, matchPercentage, matchReason }]
  * Collapsed by default; the model is only called once the user opens it.
  */
 export default function AiMatchesCard({ position, radius }) {
@@ -32,11 +32,12 @@ export default function AiMatchesCard({ position, radius }) {
     try {
       const { data } = await api.get('/api/ai/matches', {
         params: { lat: position.lat, lon: position.lon, radiusMeters: radius },
-        timeout: 35000, // model call + nearby search
+        timeout: 45000, // model call + nearby search
       });
       if (id === requestId.current) setMatches(Array.isArray(data) ? data : []);
-    } catch (err) {
-      if (id === requestId.current) setError(getErrorMessage(err));
+    } catch {
+      // never surface provider / technical details - just a neutral retry hint
+      if (id === requestId.current) setError('Couldn\'t load matches right now. Tap refresh to try again.');
     } finally {
       if (id === requestId.current) setLoading(false);
     }
@@ -46,8 +47,6 @@ export default function AiMatchesCard({ position, radius }) {
   useEffect(() => {
     if (open) load();
   }, [open, load]);
-
-  const poweredByAi = matches?.some((m) => m.source === 'GEMINI');
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950/90 shadow-xl shadow-black/50 backdrop-blur">
@@ -89,11 +88,11 @@ export default function AiMatchesCard({ position, radius }) {
                       <p className="truncate text-sm font-semibold">{m.fullName}</p>
                       <p className="text-[11px] text-slate-500">{formatDistance(m.distanceInMeters)} away</p>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${scoreCls(m.matchScore)}`}>
-                      {m.matchScore}%
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${scoreCls(m.matchPercentage)}`}>
+                      {m.matchPercentage}%
                     </span>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-300">{m.reason}</p>
+                  <p className="mt-1.5 text-xs text-slate-300">{m.matchReason}</p>
                   <button
                     onClick={() => navigate(`/chat/${m.userId}`, { state: { name: m.fullName } })}
                     className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
@@ -108,7 +107,7 @@ export default function AiMatchesCard({ position, radius }) {
 
           <div className="flex items-center justify-between pt-1">
             <span className="text-[10px] text-slate-500">
-              {matches && matches.length > 0 ? (poweredByAi ? 'Powered by Gemini' : 'Interest & bio match') : ''}
+              {matches && matches.length > 0 ? 'Based on bio & interests' : ''}
             </span>
             <button
               onClick={load}

@@ -25,7 +25,10 @@ export default function CallModal({ call: c }) {
   const localRef = useRef(null);
 
   useEffect(() => {
-    if (remoteRef.current) remoteRef.current.srcObject = remoteStream || null;
+    const el = remoteRef.current;
+    if (!el) return;
+    el.srcObject = remoteStream || null;
+    if (remoteStream) el.play?.().catch(() => {}); // autoplay can be blocked until a gesture; Accept/Call counts as one
   }, [remoteStream, callState]);
 
   useEffect(() => {
