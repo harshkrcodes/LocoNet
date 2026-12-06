@@ -216,7 +216,7 @@ public class GeminiAiService {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (response.statusCode() != 200) {
-                log.warn("Gemini returned HTTP {}", response.statusCode());
+                log.warn("Gemini returned HTTP {}: {}", response.statusCode(), response.body());
                 return Optional.empty();
             }
 
