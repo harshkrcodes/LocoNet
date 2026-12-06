@@ -2,6 +2,7 @@ package com.loconet.backend.ai;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,17 +20,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/**
- * Thin Gemini client (java.net.http + Jackson only). Every public method NEVER throws:
- * on a blank key, 429, timeout, non-200, blocked/empty output or parse error it returns a static fallback.
- */
 @Service
 public class GeminiAiService {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiAiService.class);
 
-    private static final String ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent";
-    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    private static final String GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent";
+    private static final String OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+    private static final Duration TIMEOUT = Duration.ofSeconds(15);
 
     private static final int MAX_BIO = 300;
     private static final int MAX_SHOUT = 280;
@@ -70,16 +68,20 @@ public class GeminiAiService {
             .build();
 
     @Value("${gemini.api.key:}")
-    private String apiKey;
+    private String geminiApiKey;
 
-    @Value("${gemini.api.model:gemini-2.5-flash}")
-    private String model;
+    @Value("${gemini.api.model:gemini-flash-latest}")
+    private String geminiModel;
+
+    @Value("${openrouter.api.key:}")
+    private String openRouterApiKey;
+
+    @Value("${openrouter.api.model:meta-llama/llama-3.3-70b-instruct:free}")
+    private String openRouterModel;
 
     public GeminiAiService(ObjectMapper mapper) {
         this.mapper = mapper;
     }
-
-    // ───────────────────────── 1. Assistant ─────────────────────────
 
     public TextResult assistant(String message) {
         String msg = truncate(safe(message), 500);
@@ -116,8 +118,6 @@ public class GeminiAiService {
         return "I can help with LocoNet features: Nearby Map and AI Smart Matches, Shouts, Random Match, Rooms, 1-on-1 Chat and calls, and Blocking. What would you like to know?";
     }
 
-    // ───────────────────────── 2. Polish ─────────────────────────
-
     public TextResult polish(String text, String type) {
         boolean isBio = "bio".equalsIgnoreCase(safe(type));
         int max = isBio ? MAX_BIO : MAX_SHOUT;
@@ -152,8 +152,6 @@ public class GeminiAiService {
         return truncate(s, max);
     }
 
-    // ───────────────────────── 3. Icebreaker ─────────────────────────
-
     public ListResult icebreaker(String context) {
         String ctx = truncate(safe(context), 100);
         String user = ctx.isEmpty()
@@ -183,11 +181,16 @@ public class GeminiAiService {
         return new ListResult(new ArrayList<>(pool.subList(0, 2)), true);
     }
 
-    // ───────────────────────── Gemini call ─────────────────────────
-
-    /** Returns the model text, or empty on ANY problem (blank key, 429, timeout, bad JSON, blocked output...). */
     private Optional<String> generate(String system, String userText, double temperature, int maxTokens) {
-        if (apiKey == null || apiKey.isBlank()) {
+        Optional<String> geminiReply = callGemini(system, userText, temperature, maxTokens);
+        if (geminiReply.isPresent()) {
+            return geminiReply;
+        }
+        return callOpenRouter(system, userText, temperature, maxTokens);
+    }
+
+    private Optional<String> callGemini(String system, String userText, double temperature, int maxTokens) {
+        if (geminiApiKey == null || geminiApiKey.isBlank()) {
             return Optional.empty();
         }
         try {
@@ -200,16 +203,15 @@ public class GeminiAiService {
             ObjectNode gen = body.putObject("generationConfig");
             gen.put("temperature", temperature);
             gen.put("maxOutputTokens", maxTokens);
-            if (model.contains("2.5-flash")) {
-                // Without this, hidden "thinking" tokens can eat the whole output budget.
+            if (geminiModel.contains("2.5-flash")) {
                 gen.putObject("thinkingConfig").put("thinkingBudget", 0);
             }
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(String.format(ENDPOINT, model.trim())))
+                    .uri(URI.create(String.format(GEMINI_ENDPOINT, geminiModel.trim())))
                     .timeout(TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .header("x-goog-api-key", apiKey.trim()) // header, not ?key=, so it never lands in URLs or logs
+                    .header("x-goog-api-key", geminiApiKey.trim())
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
                     .build();
 
@@ -242,7 +244,55 @@ public class GeminiAiService {
         }
     }
 
-    // ───────────────────────── helpers ─────────────────────────
+    private Optional<String> callOpenRouter(String system, String userText, double temperature, int maxTokens) {
+        if (openRouterApiKey == null || openRouterApiKey.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            ObjectNode body = mapper.createObjectNode();
+            body.put("model", openRouterModel.trim());
+            body.put("temperature", temperature);
+            body.put("max_tokens", maxTokens);
+
+            ArrayNode messages = body.putArray("messages");
+            ObjectNode sysMsg = messages.addObject();
+            sysMsg.put("role", "system");
+            sysMsg.put("content", system);
+
+            ObjectNode usrMsg = messages.addObject();
+            usrMsg.put("role", "user");
+            usrMsg.put("content", userText);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(OPENROUTER_ENDPOINT))
+                    .timeout(TIMEOUT)
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + openRouterApiKey.trim())
+                    .header("HTTP-Referer", "https://loco-net.vercel.app")
+                    .header("X-Title", "LocoNet")
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
+                    .build();
+
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() != 200) {
+                log.warn("OpenRouter returned HTTP {}: {}", response.statusCode(), response.body());
+                return Optional.empty();
+            }
+
+            JsonNode content = mapper.readTree(response.body())
+                    .path("choices").path(0).path("message").path("content");
+            String text = content.asText("").trim();
+            return text.isEmpty() ? Optional.empty() : Optional.of(text);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("OpenRouter call interrupted");
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn("OpenRouter call failed: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
 
     private static String safe(String s) {
         return s == null ? "" : s.trim();
@@ -252,13 +302,12 @@ public class GeminiAiService {
         return s.length() <= max ? s : s.substring(0, max).trim();
     }
 
-    /** Removes wrapping quotes / code fences the model sometimes adds. */
     private static String stripWrapping(String s) {
         String t = s.trim().replace("```", "").trim();
         while (t.length() >= 2 && (
                 (t.startsWith("\"") && t.endsWith("\"")) ||
-                (t.startsWith("'") && t.endsWith("'")) ||
-                (t.startsWith("\u201C") && t.endsWith("\u201D")))) {
+                        (t.startsWith("'") && t.endsWith("'")) ||
+                        (t.startsWith("\u201C") && t.endsWith("\u201D")))) {
             t = t.substring(1, t.length() - 1).trim();
         }
         return t;
