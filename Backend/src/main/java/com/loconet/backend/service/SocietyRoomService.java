@@ -131,6 +131,20 @@ public class SocietyRoomService {
         log.info("User {} left room {}", userId, societyId);
     }
 
+    @Transactional
+    public void deleteRoom(UUID userId, UUID societyId) {
+        Society society = findSociety(societyId);
+        membershipService.requireVerifiedMember(userId, societyId);
+        em.createQuery("DELETE FROM SocietyMessage m WHERE m.societyId = :s")
+                .setParameter("s", societyId)
+                .executeUpdate();
+        em.createQuery("DELETE FROM UserSociety us WHERE us.society.id = :s")
+                .setParameter("s", societyId)
+                .executeUpdate();
+        societyRepository.delete(society);
+        log.info("User {} deleted room {}", userId, societyId);
+    }
+
     @Transactional(readOnly = true)
     public List<SocietyMessageDTO> getMessages(UUID userId, UUID societyId) {
         findSociety(societyId);

@@ -19,7 +19,7 @@ const RADII = [
 /* ------------------------------------------------------------------ */
 /* Room chat: history + live STOMP topic                               */
 /* ------------------------------------------------------------------ */
-function RoomChat({ room, meId, onBack, onLeave }) {
+function RoomChat({ room, meId, onBack, onLeave, onDelete }) {
   const { subscribe, publish, status } = useStompClient();
   const [messages, setMessages] = useState([]);
   const [names, setNames] = useState({});
@@ -119,6 +119,14 @@ function RoomChat({ room, meId, onBack, onLeave }) {
         <button onClick={() => onLeave(room)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-red-500/10 hover:text-red-300">
           <LogOut className="h-4 w-4" />
           Leave
+        </button>
+        <button
+          onClick={() => onDelete(room)}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
+          title="Delete room"
+        >
+          <Trash2 className="h-4 w-4" />
+          Delete
         </button>
       </div>
 
@@ -243,6 +251,21 @@ export default function RoomsPage() {
     try {
       await api.delete(`/api/societies/rooms/${room.id}/leave`);
       setRooms((prev) => prev.map((r) => (r.id === room.id ? { ...r, joined: false } : r)));
+      setActiveRoom((cur) => (cur?.id === room.id ? null : cur));
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // DELETE /api/societies/rooms/{societyId}
+  const deleteRoom = async (room) => {
+    if (!window.confirm(`Delete "${room.name}" permanently for everyone?`)) return;
+    setBusyId(room.id);
+    try {
+      await api.delete(`/api/societies/rooms/${room.id}`);
+      setRooms((prev) => prev.filter((r) => r.id !== room.id));
       setActiveRoom((cur) => (cur?.id === room.id ? null : cur));
     } catch (err) {
       setError(getErrorMessage(err));
@@ -382,6 +405,14 @@ export default function RoomsPage() {
                       <button onClick={() => leave(r)} disabled={busyId === r.id} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-red-500 hover:text-red-300 disabled:opacity-50">
                         Leave
                       </button>
+                      <button
+                        onClick={() => deleteRoom(r)}
+                        disabled={busyId === r.id}
+                        className="rounded-lg border border-red-500/40 px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                        title="Delete room"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </>
                   ) : (
                     <button onClick={() => join(r)} disabled={busyId === r.id} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/60 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-50">
@@ -399,7 +430,14 @@ export default function RoomsPage() {
       {/* Right: room chat */}
       <section className={`${activeRoom ? 'flex' : 'hidden lg:flex'} min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40`}>
         {activeRoom ? (
-          <RoomChat key={activeRoom.id} room={activeRoom} meId={user?.userId} onBack={() => setActiveRoom(null)} onLeave={leave} />
+          <RoomChat
+            key={activeRoom.id}
+            room={activeRoom}
+            meId={user?.userId}
+            onBack={() => setActiveRoom(null)}
+            onLeave={leave}
+            onDelete={deleteRoom}
+          />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-slate-500">
             <Building2 className="h-8 w-8" />

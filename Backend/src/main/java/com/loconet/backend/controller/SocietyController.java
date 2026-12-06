@@ -71,6 +71,14 @@ public class SocietyController {
         return ResponseEntity.ok("Left room successfully");
     }
 
+    @DeleteMapping("/api/societies/rooms/{societyId}")
+    public ResponseEntity<Void> deleteRoom(
+            @AuthenticationPrincipal UUID currentUserId,
+            @PathVariable UUID societyId) {
+        societyRoomService.deleteRoom(currentUserId, societyId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/api/societies/rooms/{societyId}/messages")
     public ResponseEntity<List<SocietyMessageDTO>> messages(
             @AuthenticationPrincipal UUID currentUserId,

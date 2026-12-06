@@ -156,8 +156,12 @@ export default function RandomMatchPage() {
 
   // Attach streams to the <video> elements
   useEffect(() => {
-    if (remoteRef.current) remoteRef.current.srcObject = remoteStream || null;
+    const el = remoteRef.current;
+    if (!el) return;
+    el.srcObject = remoteStream || null;
+    if (remoteStream) el.play?.().catch(() => {});
   }, [remoteStream, phase]);
+
   useEffect(() => {
     if (localRef.current) localRef.current.srcObject = localStream || null;
   }, [localStream, phase]);
