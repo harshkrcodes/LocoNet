@@ -1,0 +1,35 @@
+# LocoNet
+
+A hyperlocal social and real-time communication web app that lets people connect with others nearby.
+
+Live demo: https://loco-net.vercel.app
+
+## What it does
+
+- **Nearby Map:** Find active users within a 1 km, 5 km, or 10 km radius using GPS coordinates.
+- **Shouts:** Post short, location-based public updates that expire after 24 hours.
+- **1-on-1 Chat & Rooms:** Real-time messaging over WebSockets (STOMP) with JWT auth, message deletion, and user blocking.
+- **Audio/Video Calls & Random Match:** WebRTC-based calling with a simple trust gate—audio unlocks only after mutual messages, and video unlocks after an audio call. Also includes a random match mode with quick chat.
+- **AI Helpers:** Built-in app assistant, bio/shout polisher, and icebreaker suggestions for random chats.
+- **Moderation:** Filters out English and Hindi (Romanized + Devanagari) profanity across usernames, bios, shouts, and messages.
+
+## Tech Stack
+
+- **Backend:** Java, Spring Boot, Spring Security (JWT), WebSockets (STOMP)
+- **Database:** PostgreSQL with PostGIS
+- **Frontend:** React, Vite, Leaflet (OpenStreetMap), WebRTC
+- **AI:** Gemini API with OpenRouter (`llama-3.3-70b-instruct`) fallback
+- **Hosting:** Docker on Render (backend), Vercel (frontend)
+
+## Technical Notes
+
+- **Spatial Queries:** User locations and shouts are stored as PostGIS `Point` geometries with GiST indexing so radius queries stay fast as data grows.
+- **AI Fallback:** Free-tier LLM APIs frequently hit rate limits or regional blocks. The backend automatically falls back from Gemini to OpenRouter (and finally to static defaults) so the UI never breaks.
+- **Local Profanity Filter:** Instead of calling an LLM on every chat message—which would add latency and burn through quotas—moderation runs locally using text normalization (handling leetspeak, repeated characters, symbols, and a safe-word allowlist).
+
+## Project Structure
+
+```text
+LocoNet/
+├── Backend/        # Spring Boot API, WebSockets, PostGIS queries, AI & moderation services
+└── LocoNet-Web/    # React frontend
