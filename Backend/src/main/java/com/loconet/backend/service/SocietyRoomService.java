@@ -76,6 +76,7 @@ public class SocietyRoomService {
                 .name(request.getName().trim())
                 .address(address)
                 .centerPoint(center)
+                .createdBy(userId)
                 .build());
 
         grantVerifiedMembership(user, society);
@@ -135,6 +136,9 @@ public class SocietyRoomService {
     public void deleteRoom(UUID userId, UUID societyId) {
         Society society = findSociety(societyId);
         membershipService.requireVerifiedMember(userId, societyId);
+        if (society.getCreatedBy() == null || !society.getCreatedBy().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the room creator can delete this room.");
+        }
         em.createQuery("DELETE FROM SocietyMessage m WHERE m.societyId = :s")
                 .setParameter("s", societyId)
                 .executeUpdate();
@@ -225,6 +229,7 @@ public class SocietyRoomService {
                 .longitude(s.getCenterPoint().getX())
                 .distanceMeters(Math.round(distance * 10.0) / 10.0)
                 .joined(joined)
+                .createdBy(s.getCreatedBy())
                 .build();
     }
 

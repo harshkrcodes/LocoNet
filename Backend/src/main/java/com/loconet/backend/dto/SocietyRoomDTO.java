@@ -20,4 +20,5 @@ public class SocietyRoomDTO {
     private Double longitude;
     private Double distanceMeters;
     private boolean joined;
+    private UUID createdBy;
 }

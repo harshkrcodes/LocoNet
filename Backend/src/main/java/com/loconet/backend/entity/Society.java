@@ -36,6 +36,9 @@ public class Society {
     @Column(name = "center_point", nullable = false, columnDefinition = "geography(Point,4326)")
     private Point centerPoint;
 
+    @Column(name = "created_by", columnDefinition = "uuid")
+    private UUID createdBy;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

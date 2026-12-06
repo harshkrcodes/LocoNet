@@ -28,6 +28,7 @@ function RoomChat({ room, meId, onBack, onLeave, onDelete }) {
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
   const requested = useRef(new Set());
+  const canDeleteRoom = Boolean(room.createdBy && meId && String(room.createdBy) === String(meId));
 
   // GET /api/societies/rooms/{societyId}/messages  (members only)
   useEffect(() => {
@@ -120,14 +121,16 @@ function RoomChat({ room, meId, onBack, onLeave, onDelete }) {
           <LogOut className="h-4 w-4" />
           Leave
         </button>
-        <button
-          onClick={() => onDelete(room)}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
-          title="Delete room"
-        >
-          <Trash2 className="h-4 w-4" />
-          Delete
-        </button>
+        {canDeleteRoom && (
+          <button
+            onClick={() => onDelete(room)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
+            title="Delete room"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete
+          </button>
+        )}
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
@@ -192,6 +195,7 @@ function RoomChat({ room, meId, onBack, onLeave, onDelete }) {
 /* ------------------------------------------------------------------ */
 export default function RoomsPage() {
   const { user } = useAuth();
+  const meId = user?.userId ?? user?.id;
   const { location, locating, error: locError, fixCount, chooseGps } = useUserLocation();
 
   const [radius, setRadius] = useState(5000);
@@ -375,54 +379,59 @@ export default function RoomsPage() {
           ) : rooms.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">No rooms in this radius. Create the first one.</p>
           ) : (
-            rooms.map((r) => (
-              <div
-                key={r.id}
-                className={
-                  'rounded-xl border p-3 transition ' +
-                  (activeRoom?.id === r.id ? 'border-indigo-500 bg-indigo-500/10' : 'border-slate-800 bg-slate-900/60')
-                }
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{r.name}</p>
-                    {r.address && <p className="truncate text-xs text-slate-500">{r.address}</p>}
-                    <p className="mt-0.5 text-xs text-slate-400">{formatDistance(r.distanceMeters)} away</p>
+            rooms.map((r) => {
+              const canDelete = Boolean(r.createdBy && meId && String(r.createdBy) === String(meId));
+              return (
+                <div
+                  key={r.id}
+                  className={
+                    'rounded-xl border p-3 transition ' +
+                    (activeRoom?.id === r.id ? 'border-indigo-500 bg-indigo-500/10' : 'border-slate-800 bg-slate-900/60')
+                  }
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{r.name}</p>
+                      {r.address && <p className="truncate text-xs text-slate-500">{r.address}</p>}
+                      <p className="mt-0.5 text-xs text-slate-400">{formatDistance(r.distanceMeters)} away</p>
+                    </div>
+                    {r.joined && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
+                        <Check className="h-3 w-3" /> Joined
+                      </span>
+                    )}
                   </div>
-                  {r.joined && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
-                      <Check className="h-3 w-3" /> Joined
-                    </span>
-                  )}
+                  <div className="mt-2.5 flex gap-2">
+                    {r.joined ? (
+                      <>
+                        <button onClick={() => setActiveRoom(r)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
+                          <Users className="h-3.5 w-3.5" />
+                          Open chat
+                        </button>
+                        <button onClick={() => leave(r)} disabled={busyId === r.id} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-red-500 hover:text-red-300 disabled:opacity-50">
+                          Leave
+                        </button>
+                        {canDelete && (
+                          <button
+                            onClick={() => deleteRoom(r)}
+                            disabled={busyId === r.id}
+                            className="rounded-lg border border-red-500/40 px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                            title="Delete room"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button onClick={() => join(r)} disabled={busyId === r.id} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/60 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-50">
+                        {busyId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+                        Join
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-2.5 flex gap-2">
-                  {r.joined ? (
-                    <>
-                      <button onClick={() => setActiveRoom(r)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
-                        <Users className="h-3.5 w-3.5" />
-                        Open chat
-                      </button>
-                      <button onClick={() => leave(r)} disabled={busyId === r.id} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-red-500 hover:text-red-300 disabled:opacity-50">
-                        Leave
-                      </button>
-                      <button
-                        onClick={() => deleteRoom(r)}
-                        disabled={busyId === r.id}
-                        className="rounded-lg border border-red-500/40 px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/10 disabled:opacity-50"
-                        title="Delete room"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </>
-                  ) : (
-                    <button onClick={() => join(r)} disabled={busyId === r.id} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/60 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-50">
-                      {busyId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
-                      Join
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </section>
@@ -433,7 +442,7 @@ export default function RoomsPage() {
           <RoomChat
             key={activeRoom.id}
             room={activeRoom}
-            meId={user?.userId}
+            meId={meId}
             onBack={() => setActiveRoom(null)}
             onLeave={leave}
             onDelete={deleteRoom}
