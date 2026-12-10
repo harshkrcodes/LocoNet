@@ -6,6 +6,7 @@ import { Loader2, LocateFixed, MessageCircle, RefreshCw, Users } from 'lucide-re
 import api, { getErrorMessage } from '../services/api';
 import { formatDistance, loadLocation, saveLocation } from '../utils/location';
 import { btnGhost } from '../utils/ui';
+import { useTheme } from '../context/ThemeContext';
 import AiMatchesCard from '../components/AiMatchesCard.jsx';
 
 const RADII = [
@@ -38,6 +39,7 @@ function Recenter({ lat, lon, zoom }) {
 
 export default function MapPage() {
   const navigate = useNavigate();
+  const { theme } = useTheme();
   const [position, setPosition] = useState(() => {
     const saved = loadLocation(); // { lat, lon, source }
     return saved && saved.source !== 'demo' ? saved : null; // ignore presets saved by older builds
@@ -173,9 +175,10 @@ export default function MapPage() {
 
       <MapContainer center={[center.lat, center.lon]} zoom={zoom} scrollWheelZoom className="h-full w-full">
         <TileLayer
+          key={theme}
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          className="[filter:invert(100%)_hue-rotate(180deg)_brightness(95%)_contrast(90%)]"
+          className={theme === 'dark' ? '[filter:invert(100%)_hue-rotate(180deg)_brightness(95%)_contrast(90%)]' : ''}
         />
         <Recenter lat={center.lat} lon={center.lon} zoom={zoom} />
 
