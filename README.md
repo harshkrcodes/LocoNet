@@ -2,8 +2,7 @@
 
 A hyperlocal social and real-time communication web app that lets people connect with others nearby.
 
-**Live demo:** https://loco-net.vercel.app  
-*(Note: Backend is hosted on Render's free tier, so the first request after inactivity may take 30–50 seconds to wake up.)*
+**Live demo:** [https://loco-net.vercel.app](https://loco-net.vercel.app)
 
 ## What it does
 - **Nearby Map:** Find active users within a 1 km, 5 km, or 10 km radius using GPS coordinates, with light and dark mode map support.
@@ -30,3 +29,18 @@ A hyperlocal social and real-time communication web app that lets people connect
 LocoNet/
 ├── Backend/        # Spring Boot API, WebSockets, PostGIS queries, AI & moderation services
 └── LocoNet-Web/    # React frontend
+```
+
+## Running Locally
+
+### Backend
+1. Set up a PostgreSQL database with the PostGIS extension enabled.
+2. Configure environment variables (`DATABASE_URL`, `JWT_SECRET`, `OPENROUTER_API_KEY`, and optionally `GEMINI_API_KEY`).
+3. Run the Spring Boot app from `Backend/`.
+
+### Frontend
+```bash
+cd LocoNet-Web
+npm install
+npm run dev
+```
