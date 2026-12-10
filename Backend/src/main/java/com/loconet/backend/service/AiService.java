@@ -35,14 +35,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Smart Match: compares the caller's bio + interests with nearby users.
  *
- *  1. If AI_API_KEY is set (Gemini key, or Groq key starting with "gsk_" - override with AI_PROVIDER) the
- *     candidates are scored by the LLM.
+ *  1. Supports Gemini, Groq ("gsk_..."), and OpenRouter ("sk-or-..." or existing openrouter.api.key).
  *  2. If the key is missing, rate-limited (429), invalid, times out or returns junk, a deterministic
  *     keyword + interest-overlap score is used instead. The API response is identical either way.
  *  3. Anything under {@link #MIN_MATCH_PERCENT}% is dropped - a 0% match is never returned.
- *
- * Every served response logs either "AI SmartMatch: served by LLM" or "AI SmartMatch: served by fallback".
- * Errors from the provider are only ever logged, never sent to the client.
  */
 @Service
 @Slf4j
@@ -54,8 +50,10 @@ public class AiService {
 
     private static final String GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
     private static final String GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+    private static final String OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
     private static final String DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
     private static final String DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+    private static final String DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free";
 
     private static final int MAX_CANDIDATES = 25;
     private static final int MAX_RESULTS = 3;
@@ -69,9 +67,9 @@ public class AiService {
             "being", "they", "them", "their", "there", "what", "when", "where", "which", "while",
             "will", "would", "could", "should", "just", "also", "very", "more", "most", "some",
             "than", "then", "here", "only", "over", "such", "make", "made", "much", "many", "good",
-             "loves", "enjoy", "person", "people", "life", "time", "really", "always");
+            "loves", "enjoy", "person", "people", "life", "time", "really", "always");
 
-    private enum Provider { GEMINI, GROQ }
+    private enum Provider { GEMINI, GROQ, OPENROUTER }
 
     private record Profile(String bio, List<String> interests, String organization) {
 
@@ -124,39 +122,80 @@ public class AiService {
                      BlockRepository blockRepository,
                      ProfanityFilterService profanityFilter,
                      ObjectMapper objectMapper,
-                     @Value("${ai.api-key:${AI_API_KEY:}}") String apiKey,
+                     @Value("${ai.api-key:${AI_API_KEY:}}") String aiApiKey,
                      @Value("${ai.provider:${AI_PROVIDER:}}") String providerName,
-                     @Value("${ai.model:${AI_MODEL:}}") String modelName) {
+                     @Value("${ai.model:${AI_MODEL:}}") String modelName,
+                     @Value("${openrouter.api.key:}") String openRouterApiKey,
+                     @Value("${openrouter.api.model:meta-llama/llama-3.3-70b-instruct:free}") String openRouterModel) {
         this.locationService = locationService;
         this.blockRepository = blockRepository;
         this.profanityFilter = profanityFilter;
         this.objectMapper = objectMapper;
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.provider = resolveProvider(providerName, this.apiKey);
-        this.model = (modelName == null || modelName.isBlank())
-                ? (provider == Provider.GROQ ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL)
-                : modelName.trim();
+
+        String trimmedAiKey = aiApiKey == null ? "" : aiApiKey.trim();
+        String trimmedOrKey = openRouterApiKey == null ? "" : openRouterApiKey.trim();
+
+        if (!trimmedAiKey.isBlank()) {
+            this.apiKey = trimmedAiKey;
+            this.provider = resolveProvider(providerName, trimmedAiKey);
+            this.model = (modelName == null || modelName.isBlank())
+                    ? defaultModelFor(this.provider, openRouterModel)
+                    : modelName.trim();
+        } else if (!trimmedOrKey.isBlank()) {
+            this.apiKey = trimmedOrKey;
+            this.provider = Provider.OPENROUTER;
+            this.model = (modelName != null && !modelName.isBlank())
+                    ? modelName.trim()
+                    : defaultModelFor(Provider.OPENROUTER, openRouterModel);
+        } else {
+            this.apiKey = "";
+            this.provider = Provider.OPENROUTER;
+            this.model = defaultModelFor(Provider.OPENROUTER, openRouterModel);
+        }
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofSeconds(20));
         this.llmClient = RestClient.builder()
-                .baseUrl(provider == Provider.GROQ ? GROQ_BASE_URL : GEMINI_BASE_URL)
+                .baseUrl(baseUrlFor(this.provider))
                 .requestFactory(factory)
                 .build();
 
         if (isConfigured()) {
             log.info("AI SmartMatch: LLM enabled (provider={}, model={})", provider, model);
         } else {
-            log.warn("AI_API_KEY not set - AI SmartMatch will be served by the deterministic fallback.");
+            log.warn("No AI_API_KEY or OPENROUTER_API_KEY set - AI SmartMatch will be served by the deterministic fallback.");
         }
     }
 
     private static Provider resolveProvider(String name, String key) {
         if (name != null && !name.isBlank()) {
-            return "groq".equalsIgnoreCase(name.trim()) ? Provider.GROQ : Provider.GEMINI;
+            String n = name.trim().toLowerCase(Locale.ROOT);
+            if ("groq".equals(n)) return Provider.GROQ;
+            if ("openrouter".equals(n)) return Provider.OPENROUTER;
+            return Provider.GEMINI;
         }
-        return key.startsWith("gsk_") ? Provider.GROQ : Provider.GEMINI;
+        if (key.startsWith("gsk_")) return Provider.GROQ;
+        if (key.startsWith("sk-or-")) return Provider.OPENROUTER;
+        return Provider.GEMINI;
+    }
+
+    private static String defaultModelFor(Provider p, String configuredOpenRouterModel) {
+        return switch (p) {
+            case GROQ -> DEFAULT_GROQ_MODEL;
+            case OPENROUTER -> (configuredOpenRouterModel == null || configuredOpenRouterModel.isBlank())
+                    ? DEFAULT_OPENROUTER_MODEL
+                    : configuredOpenRouterModel.trim();
+            case GEMINI -> DEFAULT_GEMINI_MODEL;
+        };
+    }
+
+    private static String baseUrlFor(Provider p) {
+        return switch (p) {
+            case GROQ -> GROQ_BASE_URL;
+            case OPENROUTER -> OPENROUTER_BASE_URL;
+            case GEMINI -> GEMINI_BASE_URL;
+        };
     }
 
     public boolean isConfigured() {
@@ -316,7 +355,12 @@ public class AiService {
                 """.formatted(MIN_MATCH_PERCENT, MAX_RESULTS);
         String user = "USER: " + profileNode(me) + "\nCANDIDATES: " + candidateNodes;
 
-        JsonNode out = provider == Provider.GROQ ? callGroq(system, user) : callGemini(system + "\n" + user);
+        JsonNode out = switch (provider) {
+            case GROQ -> callOpenAiCompatible(system, user, true);
+            case OPENROUTER -> callOpenAiCompatible(system, user, false);
+            case GEMINI -> callGemini(system + "\n" + user);
+        };
+
         JsonNode arr = out.has("matches") ? out.get("matches") : out;
         if (!arr.isArray()) throw new IllegalStateException("LLM returned an unexpected shape");
 
@@ -352,20 +396,30 @@ public class AiService {
         return parseJson(text);
     }
 
-    private JsonNode callGroq(String system, String user) {
+    private JsonNode callOpenAiCompatible(String system, String user, boolean includeResponseFormat) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("temperature", 0.2);
         body.put("max_tokens", 700);
-        body.put("response_format", Map.of("type", "json_object"));
+        if (includeResponseFormat) {
+            body.put("response_format", Map.of("type", "json_object"));
+        }
         body.put("messages", List.of(
                 Map.of("role", "system", "content", system),
                 Map.of("role", "user", "content", user)));
 
-        JsonNode root = llmClient.post()
+        RestClient.RequestBodySpec req = llmClient.post()
                 .uri("/chat/completions")
                 .header("Authorization", "Bearer " + apiKey)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON);
+
+        if (provider == Provider.OPENROUTER) {
+            req = req
+                    .header("HTTP-Referer", "https://loco-net.vercel.app")
+                    .header("X-Title", "LocoNet");
+        }
+
+        JsonNode root = req
                 .body(body)
                 .retrieve()
                 .body(JsonNode.class);
@@ -379,6 +433,14 @@ public class AiService {
         String json = text.trim();
         if (json.startsWith("```")) {
             json = json.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "");
+        }
+        int objStart = json.indexOf('{');
+        int arrStart = json.indexOf('[');
+        if (objStart >= 0 && (arrStart < 0 || objStart < arrStart)) {
+            int objEnd = json.lastIndexOf('}');
+            if (objEnd > objStart) {
+                json = json.substring(objStart, objEnd + 1);
+            }
         }
         return objectMapper.readTree(json);
     }
