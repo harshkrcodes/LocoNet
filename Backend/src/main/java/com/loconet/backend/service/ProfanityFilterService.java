@@ -24,6 +24,9 @@ public class ProfanityFilterService {
             Pattern.compile("(?<=\\p{L})!(?=\\p{L})");
     private static final Pattern INLINE_PLUS =
             Pattern.compile("(?<=\\p{L})\\+(?=\\p{L})");
+    // Catches censored words like "mo*****f*****", "f***", "b***h", "c***iya"
+    private static final Pattern STAR_CENSORED_SLUR =
+            Pattern.compile("(?i)(?<!\\p{L})(?=\\p{L}*\\*{2,})[\\p{L}*]{3,}(?!\\p{L})");
     private static final Pattern MULTI_CHAR_2 =
             Pattern.compile("(.)\\1{2,}");
     private static final Pattern MULTI_CHAR_1 =
@@ -136,6 +139,10 @@ public class ProfanityFilterService {
 
         String cleaned = Normalizer.normalize(raw, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT);
+
+        if (STAR_CENSORED_SLUR.matcher(cleaned).find()) {
+            return true;
+        }
 
         // Mask known safe words before scanning so they never trigger false positives
         for (String safeWord : SAFE_SUBSTRING_ALLOWLIST) {
