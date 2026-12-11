@@ -1,5 +1,5 @@
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Building2, Inbox, LogOut, MapPin, Megaphone, Radio, Shuffle, User } from 'lucide-react';
+import { Building2, Inbox, LogOut, MapPin, Megaphone, Radio, Shuffle, Store, User } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
 import { CallProvider } from './context/CallContext.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import MapPage from './pages/MapPage.jsx';
 import ShoutsPage from './pages/ShoutsPage.jsx';
+import ExplorePage from './pages/ExplorePage.jsx';
 import InboxPage from './pages/InboxPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
 import RoomsPage from './pages/RoomsPage.jsx';
@@ -37,6 +38,7 @@ const linkCls = ({ isActive }) =>
 const NAV = [
   { to: '/map', label: 'Map', icon: MapPin },
   { to: '/shouts', label: 'Shouts', icon: Megaphone },
+  { to: '/explore', label: 'Explore', icon: Store },
   { to: '/random', label: 'Random', icon: Shuffle },
   { to: '/inbox', label: 'Inbox', icon: Inbox },
   { to: '/rooms', label: 'Rooms', icon: Building2 },
@@ -93,6 +95,7 @@ export default function App() {
 
           <Route path="/map" element={<ProtectedRoute><MapPage /></ProtectedRoute>} />
           <Route path="/shouts" element={<ProtectedRoute><ShoutsPage /></ProtectedRoute>} />
+          <Route path="/explore" element={<ProtectedRoute><ExplorePage /></ProtectedRoute>} />
           <Route path="/random" element={<ProtectedRoute><RandomMatchPage /></ProtectedRoute>} />
           <Route path="/inbox" element={<ProtectedRoute><InboxPage /></ProtectedRoute>} />
           <Route path="/chat/:userId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
