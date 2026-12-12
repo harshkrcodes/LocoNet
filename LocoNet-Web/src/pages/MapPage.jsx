@@ -66,14 +66,136 @@ export default function MapPage() {
     try {
       await api.post('/api/location/update', { lat, lon });
     } catch (err) {
-      setError(`Location sync failed: ${getErrorMessage(err)}`); } }, []);  const locateMe = useCallback(() => { if (!navigator.geolocation) { setError('Geolocation is not supported by this browser.'); return; } setLocating(true); setError(''); navigator.geolocation.getCurrentPosition( async (pos) => { await applyPosition(pos.coords.latitude, pos.coords.longitude, 'gps'); setRefreshTick((n) => n + 1); setLocating(false); }, (err) => { setLocating(false); setError( err.code === err.PERMISSION_DENIED ? 'Location permission denied. Allow location access in your browser and try again.' : 'Could not get your location. Please try again.' ); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 } ); }, [applyPosition]);  useEffect(() => { locateMe(); // eslint-disable-next-line react-hooks/exhaustive-deps }, []);  useEffect(() => { if (!position) return; let cancelled = false; setLoadingNearby(true);  Promise.allSettled([ api.get('/api/location/nearby', { params: { lat: position.lat, lon: position.lon, radiusMeters: radius }, }), api.get('/api/listings/nearby', { params: { lat: position.lat, lon: position.lon, radiusMeters: radius }, }), ]) .then(([usersRes, listingsRes]) => { if (cancelled) return; if (usersRes.status === 'fulfilled') { setUsers(Array.isArray(usersRes.value.data) ? usersRes.value.data : []); } else { setError(getErrorMessage(usersRes.reason)); } if (listingsRes.status === 'fulfilled') { setListings(Array.isArray(listingsRes.value.data) ? listingsRes.value.data : []); } }) .finally(() => !cancelled && setLoadingNearby(false));  return () => { cancelled = true; }; }, [position?.lat, position?.lon, radius, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps  const center = position \vert{}\vert{} DEFAULT_CENTER; const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM; const visibleUsers = users.filter((u) => u.latitude != null && u.longitude != null); const visibleListings = showListings ? listings.filter((l) => l.latitude != null && l.longitude != null) : [];  return ( <div className="relative h-[calc(100dvh-3.5rem)] w-full"> <div className="absolute left-3 right-3 top-3 z-[1000] max-h-[calc(100\%-1.5rem)] space-y-3 overflow-y-auto sm:right-auto sm:w-80"> <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/90 p-3 shadow-xl shadow-black/50 backdrop-blur"> <div className="flex items-center justify-between"> <div className="flex items-center gap-2 text-sm font-semibold"> <Users className="h-4 w-4 text-indigo-400" /> {loadingNearby ? 'Searching…' : `${visibleUsers.length} nearby · ${listings.length} places`} </div> {(loadingNearby \vert{}\vert{} locating) && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />} </div>  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-900 p-1"> {RADII.map((r) => ( <button key={r.value} onClick={() => setRadius(r.value)} className={ 'rounded-md py-1.5 text-xs font-semibold transition ' + (radius === r.value ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-100') } > {r.label} </button> ))} </div>  <button type="button" onClick={() => setShowListings((v) => !v)} className={ 'flex w-full items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-medium transition ' + (showListings ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-slate-800 bg-slate-900 text-slate-400') } > <span className="flex items-center gap-1.5"> <Store className="h-3.5 w-3.5" /> Shops, Freelancers & Startups </span> <span>{showListings ? 'On' : 'Off'}</span> </button>  <div className="flex gap-2"> <button onClick={locateMe} disabled={locating} className={`${btnGhost} flex-1`}>
+      setError(`Location sync failed: ${getErrorMessage(err)}`);
+    }
+  }, []);
+
+  const locateMe = useCallback(() => {
+    if (!navigator.geolocation) {
+      setError('Geolocation is not supported by this browser.');
+      return;
+    }
+    setLocating(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        await applyPosition(pos.coords.latitude, pos.coords.longitude, 'gps');
+        setRefreshTick((n) => n + 1);
+        setLocating(false);
+      },
+      (err) => {
+        setLocating(false);
+        setError(
+          err.code === err.PERMISSION_DENIED
+            ? 'Location permission denied. Allow location access in your browser and try again.'
+            : 'Could not get your location. Please try again.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, [applyPosition]);
+
+  useEffect(() => {
+    locateMe();
+  }, [locateMe]);
+
+  useEffect(() => {
+    if (!position) return;
+    let cancelled = false;
+    setLoadingNearby(true);
+
+    Promise.allSettled([
+      api.get('/api/location/nearby', {
+        params: { lat: position.lat, lon: position.lon, radiusMeters: radius },
+      }),
+      api.get('/api/listings/nearby', {
+        params: { lat: position.lat, lon: position.lon, radiusMeters: radius },
+      }),
+    ])
+      .then(([usersRes, listingsRes]) => {
+        if (cancelled) return;
+        if (usersRes.status === 'fulfilled') {
+          setUsers(Array.isArray(usersRes.value.data) ? usersRes.value.data : []);
+        } else {
+          setError(getErrorMessage(usersRes.reason));
+        }
+        if (listingsRes.status === 'fulfilled') {
+          setListings(Array.isArray(listingsRes.value.data) ? listingsRes.value.data : []);
+        }
+      })
+      .finally(() => !cancelled && setLoadingNearby(false));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [position?.lat, position?.lon, radius, refreshTick]);
+
+  const center = position || DEFAULT_CENTER;
+  const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM;
+  const visibleUsers = users.filter((u) => u.latitude != null && u.longitude != null);
+  const visibleListings = showListings
+    ? listings.filter((l) => l.latitude != null && l.longitude != null)
+    : [];
+
+  return (
+    <div className="relative h-[calc(100dvh-3.5rem)] w-full">
+      <div className="absolute left-3 right-3 top-3 z-[1000] max-h-[calc(100%-1.5rem)] space-y-3 overflow-y-auto sm:right-auto sm:w-80">
+        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/90 p-3 shadow-xl shadow-black/50 backdrop-blur">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Users className="h-4 w-4 text-indigo-400" />
+              {loadingNearby
+                ? 'Searching…'
+                : `${visibleUsers.length} nearby · ${listings.length} places`}
+            </div>
+            {(loadingNearby || locating) && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-900 p-1">
+            {RADII.map((r) => (
+              <button
+                key={r.value}
+                onClick={() => setRadius(r.value)}
+                className={
+                  'rounded-md py-1.5 text-xs font-semibold transition ' +
+                  (radius === r.value ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-100')
+                }
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowListings((v) => !v)}
+            className={
+              'flex w-full items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-medium transition ' +
+              (showListings
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-slate-800 bg-slate-900 text-slate-400')
+            }
+          >
+            <span className="flex items-center gap-1.5">
+              <Store className="h-3.5 w-3.5" />
+              Shops, Freelancers & Startups
+            </span>
+            <span>{showListings ? 'On' : 'Off'}</span>
+          </button>
+
+          <div className="flex gap-2">
+            <button onClick={locateMe} disabled={locating} className={`${btnGhost} flex-1`}>
               <LocateFixed className="h-4 w-4" />
               My location
             </button>
             <button
               onClick={locateMe}
               disabled={locating || loadingNearby}
-              className={`${btnGhost} shrink-0 px-3`} title="Refresh location and nearby places" aria-label="Refresh" > <RefreshCw className={`h-4 w-4 ${locating || loadingNearby ? 'animate-spin' : ''}`} />
+              className={`${btnGhost} shrink-0 px-3`}
+              title="Refresh location and nearby places"
+              aria-label="Refresh"
+            >
+              <RefreshCw className={`h-4 w-4 ${locating || loadingNearby ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
@@ -132,10 +254,40 @@ export default function MapPage() {
                   )}
                 </div>
                 <button
-                  onClick={() => navigate(`/chat/${u.id}`, { state: { name: u.fullName } })} className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500" > <MessageCircle className="h-3.5 w-3.5" /> Message </button> </div> </Popup> </Marker> ))}  {visibleListings.map((item) => { const icon = listingIcons[item.category] \vert{}\vert{} listingIcons.SHOP; const desc = item.description \vert{}\vert{} ''; const shortDesc = desc.length > 120 ? `${desc.slice(0, 120).trimEnd()}…` : desc;
+                  onClick={() => navigate(`/chat/${u.id}`, { state: { name: u.fullName } })}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Message
+                </button>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+
+        {visibleListings.map((item) => {
+          const icon = listingIcons[item.category] || listingIcons.SHOP;
+          const desc = item.description || '';
+          const shortDesc = desc.length > 120 ? `${desc.slice(0, 120).trimEnd()}…` : desc;
 
           return (
-            <Marker key={`listing-${item.id}`} position={[item.latitude, item.longitude]} icon={icon}> <Popup> <div className="min-w-[175px] max-w-[220px] space-y-2"> <div className="flex items-center justify-between gap-2"> <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300"> {item.category} </span> <span className="text-[11px] text-slate-400">{formatDistance(item.distanceInMeters)}</span> </div> <div> <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold">{item.title}</p> <p className="text-xs text-slate-400">by {item.ownerName}</p> </div> <p className="break-words [overflow-wrap:anywhere] text-xs text-slate-300">{shortDesc}</p> {!item.mine && item.ownerId && ( <button onClick={() => navigate(`/chat/${item.ownerId}`, { state: { name: item.ownerName } })}
+            <Marker key={`listing-${item.id}`} position={[item.latitude, item.longitude]} icon={icon}>
+              <Popup>
+                <div className="min-w-[175px] max-w-[220px] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      {item.category}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{formatDistance(item.distanceInMeters)}</span>
+                  </div>
+                  <div>
+                    <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold">{item.title}</p>
+                    <p className="text-xs text-slate-400">by {item.ownerName}</p>
+                  </div>
+                  <p className="break-words [overflow-wrap:anywhere] text-xs text-slate-300">{shortDesc}</p>
+                  {!item.mine && item.ownerId && (
+                    <button
+                      onClick={() => navigate(`/chat/${item.ownerId}`, { state: { name: item.ownerName } })}
                       className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
