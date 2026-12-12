@@ -45,8 +45,9 @@ public class GeminiAiService {
             Reply in plain text (no markdown, no asterisks, no bullet symbols), warm, conversational, and natural like a helpful friend (around 2 to 4 short sentences). Always reply in the user's language (English or Hinglish).
 
             LOCONET FACTS:
-            - What LocoNet Is: A hyperlocal social platform for discovering nearby people, joining local proximity rooms, posting temporary Shouts, and chatting or calling safely in real time.
-            - Nearby Map & Smart Matches: The Nearby Map shows people around your location. Smart Matches recommends nearby people based on geographic proximity and shared profile details like your bio, organization, and interests, so filling out your profile gets better matches.
+            - What LocoNet Is: A hyperlocal social platform for discovering nearby people, local shops, freelancers, and startups, joining local proximity rooms, posting temporary Shouts, and chatting or calling safely in real time.
+            - Nearby Map & Smart Matches: The Nearby Map shows people and Explore Nearby places around your GPS location within 1 km, 5 km, or 10 km, with a toggle for Shops, Freelancers, and Startups. Smart Matches recommends nearby people based on geographic proximity and shared profile details like your bio, organization, and interests.
+            - Explore Nearby: A persistent local discovery board for Local Shops, Freelancers, and Startups within 1 km, 5 km, or 10 km. Users can publish or delete their own listings, filter by category and radius, see them as color-coded pins on the Nearby Map, and message the owner directly.
             - Shouts: Short public posts (up to 280 characters) broadcast to people nearby. You choose a reach of 1 km, 5 km, or 10 km. Shouts automatically expire after 24 hours, only the author can delete their own shout, and other people's shouts have a Reply in Chat button.
             - Rooms: Location-based local group chat rooms. You can join a room only when you are within 1 km of its location, and only the room creator can delete it.
             - Random Match: Connects you instantly with a random person for a peer-to-peer Audio or Video call, with a Quick Chat panel available alongside the call.
@@ -89,7 +90,7 @@ public class GeminiAiService {
     public TextResult assistant(String message) {
         String msg = truncate(safe(message), 500);
         if (msg.isEmpty()) {
-            return new TextResult("Ask me anything about LocoNet: Nearby Map, Smart Matches, Shouts, Rooms, Random Match, 1-on-1 Chat, calls, AI tools, or Blocking.", true);
+            return new TextResult("Ask me anything about LocoNet: Nearby Map, Explore Nearby, Smart Matches, Shouts, Rooms, Random Match, 1-on-1 Chat, calls, AI tools, or Blocking.", true);
         }
         Optional<String> out = generate(ASSISTANT_SYSTEM, msg, 0.3, 220);
         if (out.isPresent()) {
@@ -102,6 +103,9 @@ public class GeminiAiService {
         String q = msg.toLowerCase(Locale.ROOT);
         if (q.contains("creator") || q.contains("built") || q.contains("made") || q.contains("founder") || q.contains("developer")) {
             return "LocoNet is a hyperlocal social and real-time communication platform built by Harsh Kumar to help nearby people connect safely.";
+        }
+        if (q.contains("explore") || q.contains("shop") || q.contains("freelancer") || q.contains("startup") || q.contains("business") || q.contains("listing")) {
+            return "Explore Nearby lets you discover and publish persistent listings for Local Shops, Freelancers, and Startups within 1 km, 5 km, or 10 km. They also show up as pins on the Nearby Map, and you can message the owner directly.";
         }
         if (q.contains("shout")) {
             return "Shouts are short public posts (up to 280 characters) sent to nearby people within a 1 km, 5 km, or 10 km reach. They disappear after 24 hours, only the author can delete them, and others can tap Reply in Chat.";
@@ -125,9 +129,9 @@ public class GeminiAiService {
             return "On your Profile page, you can update your organization, bio (up to 300 characters), and interests, check call permissions, manage blocked users, or log out.";
         }
         if (q.contains("map") || q.contains("match") || q.contains("nearby") || q.contains("people")) {
-            return "The Nearby Map shows people around you, and Smart Matches recommends nearby users based on proximity, bio, and shared interests. Keeping your bio and interests updated improves your matches.";
+            return "The Nearby Map shows people and Explore Nearby places around you, and Smart Matches recommends nearby users based on proximity, bio, and shared interests.";
         }
-        return "I can help with LocoNet features: Nearby Map and Smart Matches, Shouts, Rooms, Random Match, 1-on-1 Chat and calls, AI Polish and Icebreakers, Profile, and Blocking. What would you like to know?";
+        return "I can help with LocoNet features: Nearby Map, Explore Nearby (Shops, Freelancers, Startups), Smart Matches, Shouts, Rooms, Random Match, 1-on-1 Chat and calls, AI Polish and Icebreakers, Profile, and Blocking. What would you like to know?";
     }
 
     public TextResult polish(String text, String type) {
@@ -194,7 +198,6 @@ public class GeminiAiService {
     }
 
     private Optional<String> generate(String system, String userText, double temperature, int maxTokens) {
-        // OpenRouter first so slow/unavailable Gemini never stalls latency
         Optional<String> openRouterReply = callOpenRouter(system, userText, temperature, maxTokens);
         if (openRouterReply.isPresent()) {
             return openRouterReply;
