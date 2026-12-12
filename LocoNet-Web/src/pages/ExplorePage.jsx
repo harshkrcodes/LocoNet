@@ -15,7 +15,7 @@ const CATEGORIES = [
   { key: 'ALL', label: 'All' },
   { key: 'SHOP', label: 'Local Shops', icon: Store, badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
   { key: 'FREELANCER', label: 'Freelancers', icon: Briefcase, badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-  { key: 'STARTUP', label: 'Startups', icon: Rocket, badge: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+  { key: 'STARTUP', label: 'Startups', icon: Rocket, badge: 'bg-purple-500/20 text-purple-300 border-amber-500/30' },
 ];
 
 const getCatMeta = (key) => CATEGORIES.find((c) => c.key === key) || CATEGORIES[1];
@@ -29,7 +29,6 @@ export default function ExplorePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Form state
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [formCategory, setFormCategory] = useState('SHOP');
@@ -94,7 +93,6 @@ export default function ExplorePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-6">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold">
@@ -132,7 +130,6 @@ export default function ExplorePage() {
         </div>
       )}
 
-      {/* Create Listing Form */}
       {showForm && (
         <form
           onSubmit={handleCreate}
@@ -192,7 +189,6 @@ export default function ExplorePage() {
         </form>
       )}
 
-      {/* Filters: Radius + Category */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {CATEGORIES.map((c) => (
@@ -227,7 +223,6 @@ export default function ExplorePage() {
         </div>
       </div>
 
-      {/* Listings Grid */}
       {loading ? (
         <div className="flex justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />

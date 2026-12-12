@@ -52,13 +52,14 @@ public class LocalListingService {
     ) {}
 
     @Transactional
-    public ListingResponse createListing(String email, CreateListingRequest req) {
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+    public ListingResponse createListing(String principalName, CreateListingRequest req) {
+        User user = resolveUser(principalName);
 
         String title = req.title() == null ? "" : req.title().trim();
         String desc = req.description() == null ? "" : req.description().trim();
         String category = req.category() == null ? "SHOP" : req.category().trim().toUpperCase(Locale.ROOT);
+
+        validateCoordinates(req.lat(), req.lon());
 
         if (title.isEmpty() || title.length() > 100) {
             throw new IllegalArgumentException("Title must be between 1 and 100 characters.");
@@ -74,6 +75,7 @@ public class LocalListingService {
         profanityFilterService.assertClean(desc, "Description");
 
         Point point = GEOMETRY_FACTORY.createPoint(new Coordinate(req.lon(), req.lat()));
+        point.setSRID(4326);
 
         LocalListing saved = listingRepository.save(LocalListing.builder()
                 .user(user)
@@ -87,9 +89,15 @@ public class LocalListingService {
     }
 
     @Transactional(readOnly = true)
-    public List<ListingResponse> getNearbyListings(String email, double lat, double lon, double radiusMeters, String category) {
-        User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+    public List<ListingResponse> getNearbyListings(
+            String principalName,
+            double lat,
+            double lon,
+            double radiusMeters,
+            String category
+    ) {
+        validateCoordinates(lat, lon);
+        UUID currentUserId = resolveUserOptional(principalName);
 
         double clampedRadius = Math.max(500, Math.min(radiusMeters, 15000));
         String filterCat = (category == null || category.isBlank() || "ALL".equalsIgnoreCase(category))
@@ -98,17 +106,17 @@ public class LocalListingService {
 
         return listingRepository.findNearby(lat, lon, clampedRadius).stream()
                 .filter(l -> filterCat == null || filterCat.equalsIgnoreCase(l.getCategory()))
+                .filter(l -> l.getLocation() != null)
                 .map(l -> {
                     double dist = haversineMeters(lat, lon, l.getLocation().getY(), l.getLocation().getX());
-                    return toResponse(l, currentUser.getId(), dist);
+                    return toResponse(l, currentUserId, dist);
                 })
                 .toList();
     }
 
     @Transactional
-    public void deleteListing(String email, UUID listingId) {
-        User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+    public void deleteListing(String principalName, UUID listingId) {
+        User currentUser = resolveUser(principalName);
 
         LocalListing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
@@ -119,19 +127,60 @@ public class LocalListingService {
         listingRepository.delete(listing);
     }
 
+    private User resolveUser(String identifier) {
+        if (identifier == null || identifier.isBlank()) {
+            throw new IllegalArgumentException("Authenticated user not found");
+        }
+        try {
+            UUID userId = UUID.fromString(identifier.trim());
+            return userRepository.findById(userId)
+                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        } catch (IllegalArgumentException ignored) {
+            return userRepository.findByEmail(identifier.trim())
+                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        }
+    }
+
+    private UUID resolveUserOptional(String identifier) {
+        if (identifier == null || identifier.isBlank()) {
+            return null;
+        }
+        try {
+            UUID userId = UUID.fromString(identifier.trim());
+            return userRepository.findById(userId).map(User::getId).orElse(null);
+        } catch (IllegalArgumentException ignored) {
+            return userRepository.findByEmail(identifier.trim()).map(User::getId).orElse(null);
+        }
+    }
+
+    private static void validateCoordinates(double lat, double lon) {
+        if (Double.isNaN(lat) || Double.isNaN(lon)
+                || lat < -90.0 || lat > 90.0
+                || lon < -180.0 || lon > 180.0
+                || (lat == 0.0 && lon == 0.0)) {
+            throw new IllegalArgumentException("Invalid latitude or longitude coordinates.");
+        }
+    }
+
     private ListingResponse toResponse(LocalListing l, UUID currentUserId, double distanceInMeters) {
+        UUID ownerId = l.getUser() != null ? l.getUser().getId() : null;
+        String ownerName = l.getUser() != null && l.getUser().getFullName() != null
+                ? l.getUser().getFullName()
+                : "Local Member";
+        boolean isMine = currentUserId != null && ownerId != null && ownerId.equals(currentUserId);
+
         return new ListingResponse(
                 l.getId(),
                 l.getTitle(),
                 l.getCategory(),
                 l.getDescription(),
-                l.getUser().getId(),
-                l.getUser().getFullName(),
+                ownerId,
+                ownerName,
                 distanceInMeters,
                 l.getLocation().getY(),
                 l.getLocation().getX(),
                 l.getCreatedAt(),
-                l.getUser().getId().equals(currentUserId)
+                isMine
         );
     }
 

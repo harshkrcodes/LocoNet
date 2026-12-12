@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { Loader2, LocateFixed, MessageCircle, RefreshCw, Users } from 'lucide-react';
+import { Loader2, LocateFixed, MessageCircle, RefreshCw, Store, Users } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
 import { formatDistance, loadLocation, saveLocation } from '../utils/location';
 import { btnGhost } from '../utils/ui';
@@ -15,7 +15,7 @@ const RADII = [
   { label: '10 km', value: 10000 },
 ];
 const ZOOM_BY_RADIUS = { 1000: 15, 5000: 13, 10000: 12 };
-const DEFAULT_CENTER = { lat: 20.5937, lon: 78.9629 }; // India overview until GPS arrives
+const DEFAULT_CENTER = { lat: 20.5937, lon: 78.9629 };
 const DEFAULT_ZOOM = 5;
 
 const dot = (color) =>
@@ -26,8 +26,23 @@ const dot = (color) =>
     iconAnchor: [8, 8],
     popupAnchor: [0, -10],
   });
+
 const meIcon = dot('#3b82f6');
 const userIcon = dot('#f97316');
+const listingIcons = {
+  SHOP: dot('#10b981'),
+  FREELANCER: dot('#f59e0b'),
+  STARTUP: dot('#a855f7'),
+};
+
+function fuzzyCoords(id, lat, lon) {
+  const seed = String(id || '').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const angle = (seed % 360) * (Math.PI / 180);
+  const meters = 80 + (seed % 70); // ~80m–150m privacy offset
+  const dLat = (meters * Math.cos(angle)) / 111320;
+  const dLon = (meters * Math.sin(angle)) / (111320 * Math.cos((lat * Math.PI) / 180) || 1);
+  return [lat + dLat, lon + dLon];
+}
 
 function Recenter({ lat, lon, zoom }) {
   const map = useMap();
@@ -41,17 +56,18 @@ export default function MapPage() {
   const navigate = useNavigate();
   const { theme } = useTheme();
   const [position, setPosition] = useState(() => {
-    const saved = loadLocation(); // { lat, lon, source }
-    return saved && saved.source !== 'demo' ? saved : null; // ignore presets saved by older builds
+    const saved = loadLocation();
+    return saved && saved.source !== 'demo' ? saved : null;
   });
   const [refreshTick, setRefreshTick] = useState(0);
   const [radius, setRadius] = useState(5000);
   const [users, setUsers] = useState([]);
+  const [listings, setListings] = useState([]);
+  const [showListings, setShowListings] = useState(true);
   const [locating, setLocating] = useState(false);
   const [loadingNearby, setLoadingNearby] = useState(false);
   const [error, setError] = useState('');
 
-  // Save locally + sync to backend: POST /api/location/update { lat, lon }
   const applyPosition = useCallback(async (lat, lon, source) => {
     const loc = { lat, lon, source };
     setPosition(loc);
@@ -84,28 +100,41 @@ export default function MapPage() {
             : 'Could not get your location. Please try again.'
         );
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
   }, [applyPosition]);
 
-  // Initial positioning
   useEffect(() => {
     locateMe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // GET /api/location/nearby?lat&lon&radiusMeters
   useEffect(() => {
     if (!position) return;
     let cancelled = false;
     setLoadingNearby(true);
-    api
-      .get('/api/location/nearby', {
+
+    Promise.allSettled([
+      api.get('/api/location/nearby', {
         params: { lat: position.lat, lon: position.lon, radiusMeters: radius },
+      }),
+      api.get('/api/listings/nearby', {
+        params: { lat: position.lat, lon: position.lon, radiusMeters: radius },
+      }),
+    ])
+      .then(([usersRes, listingsRes]) => {
+        if (cancelled) return;
+        if (usersRes.status === 'fulfilled') {
+          setUsers(Array.isArray(usersRes.value.data) ? usersRes.value.data : []);
+        } else {
+          setError(getErrorMessage(usersRes.reason));
+        }
+        if (listingsRes.status === 'fulfilled') {
+          setListings(Array.isArray(listingsRes.value.data) ? listingsRes.value.data : []);
+        }
       })
-      .then((res) => !cancelled && setUsers(Array.isArray(res.data) ? res.data : []))
-      .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoadingNearby(false));
+
     return () => {
       cancelled = true;
     };
@@ -114,16 +143,20 @@ export default function MapPage() {
   const center = position || DEFAULT_CENTER;
   const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM;
   const visibleUsers = users.filter((u) => u.latitude != null && u.longitude != null);
+  const visibleListings = showListings
+    ? listings.filter((l) => l.latitude != null && l.longitude != null)
+    : [];
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] w-full">
-      {/* Control panel */}
       <div className="absolute left-3 right-3 top-3 z-[1000] max-h-[calc(100%-1.5rem)] space-y-3 overflow-y-auto sm:right-auto sm:w-80">
         <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/90 p-3 shadow-xl shadow-black/50 backdrop-blur">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Users className="h-4 w-4 text-indigo-400" />
-              {loadingNearby ? 'Searching…' : `${visibleUsers.length} nearby`}
+              {loadingNearby
+                ? 'Searching…'
+                : `${visibleUsers.length} nearby · ${listings.length} places`}
             </div>
             {(loadingNearby || locating) && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
           </div>
@@ -143,6 +176,23 @@ export default function MapPage() {
             ))}
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShowListings((v) => !v)}
+            className={
+              'flex w-full items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-medium transition ' +
+              (showListings
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-slate-800 bg-slate-900 text-slate-400')
+            }
+          >
+            <span className="flex items-center gap-1.5">
+              <Store className="h-3.5 w-3.5" />
+              Shops, Freelancers & Startups
+            </span>
+            <span>{showListings ? 'On' : 'Off'}</span>
+          </button>
+
           <div className="flex gap-2">
             <button onClick={locateMe} disabled={locating} className={`${btnGhost} flex-1`}>
               <LocateFixed className="h-4 w-4" />
@@ -152,7 +202,7 @@ export default function MapPage() {
               onClick={locateMe}
               disabled={locating || loadingNearby}
               className={`${btnGhost} shrink-0 px-3`}
-              title="Refresh location and nearby users"
+              title="Refresh location and nearby places"
               aria-label="Refresh"
             >
               <RefreshCw className={`h-4 w-4 ${locating || loadingNearby ? 'animate-spin' : ''}`} />
@@ -161,7 +211,7 @@ export default function MapPage() {
 
           {position && (
             <p className="text-[11px] text-slate-500">
-              Using your GPS location · {position.lat.toFixed(4)}, {position.lon.toFixed(4)}
+              Approx. area active · {position.lat.toFixed(3)}, {position.lon.toFixed(3)}
             </p>
           )}
 
@@ -197,33 +247,69 @@ export default function MapPage() {
           </>
         )}
 
-        {visibleUsers.map((u) => (
-          <Marker key={u.id} position={[u.latitude, u.longitude]} icon={userIcon}>
-            <Popup>
-              <div className="min-w-[160px] space-y-2">
-                <div>
-                  <p className="text-sm font-semibold">{u.fullName}</p>
-                  <p className="text-xs text-slate-400">{formatDistance(u.distanceInMeters)} away</p>
+        {visibleUsers.map((u) => {
+          const [pLat, pLon] = fuzzyCoords(u.id, u.latitude, u.longitude);
+          return (
+            <Marker key={u.id} position={[pLat, pLon]} icon={userIcon}>
+              <Popup>
+                <div className="min-w-[160px] space-y-2">
+                  <div>
+                    <p className="text-sm font-semibold">{u.fullName}</p>
+                    <p className="text-xs text-slate-400">{formatDistance(u.distanceInMeters)} away</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {u.intent && (
+                      <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-indigo-300">{u.intent}</span>
+                    )}
+                    {u.userTier && (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-300">{u.userTier}</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => navigate(`/chat/${u.id}`, { state: { name: u.fullName } })}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Message
+                  </button>
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-[11px]">
-                  {u.intent && (
-                    <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-indigo-300">{u.intent}</span>
-                  )}
-                  {u.userTier && (
-                    <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-300">{u.userTier}</span>
+              </Popup>
+            </Marker>
+          );
+        })}
+
+        {visibleListings.map((item) => {
+          const [lLat, lLon] = fuzzyCoords(item.id, item.latitude, item.longitude);
+          const icon = listingIcons[item.category] || listingIcons.SHOP;
+          return (
+            <Marker key={`listing-${item.id}`} position={[lLat, lLon]} icon={icon}>
+              <Popup>
+                <div className="min-w-[175px] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      {item.category}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{formatDistance(item.distanceInMeters)}</span>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">{item.title}</p>
+                    <p className="text-xs text-slate-400">by {item.ownerName}</p>
+                  </div>
+                  <p className="text-xs text-slate-300">{item.description}</p>
+                  {!item.mine && item.ownerId && (
+                    <button
+                      onClick={() => navigate(`/chat/${item.ownerId}`, { state: { name: item.ownerName } })}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Message
+                    </button>
                   )}
                 </div>
-                <button
-                  onClick={() => navigate(`/chat/${u.id}`, { state: { name: u.fullName } })}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  Message
-                </button>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+              </Popup>
+            </Marker>
+          );
+        })}
       </MapContainer>
     </div>
   );

@@ -23,7 +23,8 @@ public class LocalListingController {
             Principal principal,
             @RequestBody CreateListingRequest request
     ) {
-        return ResponseEntity.ok(listingService.createListing(principal.getName(), request));
+        String identifier = principal != null ? principal.getName() : "";
+        return ResponseEntity.ok(listingService.createListing(identifier, request));
     }
 
     @GetMapping("/nearby")
@@ -34,14 +35,16 @@ public class LocalListingController {
             @RequestParam(defaultValue = "5000") double radiusMeters,
             @RequestParam(required = false) String category
     ) {
+        String identifier = principal != null ? principal.getName() : "";
         return ResponseEntity.ok(
-                listingService.getNearbyListings(principal.getName(), lat, lon, radiusMeters, category)
+                listingService.getNearbyListings(identifier, lat, lon, radiusMeters, category)
         );
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(Principal principal, @PathVariable UUID id) {
-        listingService.deleteListing(principal.getName(), id);
+        String identifier = principal != null ? principal.getName() : "";
+        listingService.deleteListing(identifier, id);
         return ResponseEntity.noContent().build();
     }
 }
