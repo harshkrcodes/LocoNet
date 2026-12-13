@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
@@ -34,6 +34,45 @@ const listingIcons = {
   FREELANCER: dot('#f59e0b'),
   STARTUP: dot('#a855f7'),
 };
+
+function spreadOverlappingPins(pins) {
+  const thresholdDeg = 0.00016;
+  const groups = [];
+  const visited = new Array(pins.length).fill(false);
+
+  for (let i = 0; i < pins.length; i++) {
+    if (visited[i]) continue;
+    visited[i] = true;
+    const group = [pins[i]];
+    for (let j = i + 1; j < pins.length; j++) {
+      if (visited[j]) continue;
+      if (
+        Math.abs(pins[i].lat - pins[j].lat) <= thresholdDeg &&
+        Math.abs(pins[i].lon - pins[j].lon) <= thresholdDeg
+      ) {
+        visited[j] = true;
+        group.push(pins[j]);
+      }
+    }
+    groups.push(group);
+  }
+
+  const coordsByKey = {};
+  for (const group of groups) {
+    if (group.length === 1) {
+      coordsByKey[group[0].key] = [group[0].lat, group[0].lon];
+      continue;
+    }
+    const radiusMeters = 14 + Math.min(group.length, 6) * 2;
+    group.forEach((pin, idx) => {
+      const angle = (2 * Math.PI * idx) / group.length;
+      const dLat = (radiusMeters * Math.cos(angle)) / 111320;
+      const dLon = (radiusMeters * Math.sin(angle)) / (111320 * Math.cos((pin.lat * Math.PI) / 180) || 1);
+      coordsByKey[pin.key] = [pin.lat + dLat, pin.lon + dLon];
+    });
+  }
+  return coordsByKey;
+}
 
 function Recenter({ lat, lon, zoom }) {
   const map = useMap();
@@ -132,10 +171,22 @@ export default function MapPage() {
 
   const center = position || DEFAULT_CENTER;
   const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM;
-  const visibleUsers = users.filter((u) => u.latitude != null && u.longitude != null);
-  const visibleListings = showListings
-    ? listings.filter((l) => l.latitude != null && l.longitude != null)
-    : [];
+  const visibleUsers = useMemo(
+    () => users.filter((u) => u.latitude != null && u.longitude != null),
+    [users]
+  );
+  const visibleListings = useMemo(
+    () => (showListings ? listings.filter((l) => l.latitude != null && l.longitude != null) : []),
+    [listings, showListings]
+  );
+
+  const pinCoords = useMemo(() => {
+    const all = [];
+    if (position) all.push({ key: 'me', lat: position.lat, lon: position.lon });
+    visibleUsers.forEach((u) => all.push({ key: `user-${u.id}`, lat: u.latitude, lon: u.longitude }));
+    visibleListings.forEach((l) => all.push({ key: `listing-${l.id}`, lat: l.latitude, lon: l.longitude }));
+    return spreadOverlappingPins(all);
+  }, [position, visibleUsers, visibleListings]);
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] w-full">
@@ -229,7 +280,7 @@ export default function MapPage() {
               radius={radius}
               pathOptions={{ color: '#6366f1', weight: 2, fillColor: '#6366f1', fillOpacity: 0.1 }}
             />
-            <Marker position={[position.lat, position.lon]} icon={meIcon}>
+            <Marker position={pinCoords.me || [position.lat, position.lon]} icon={meIcon}>
               <Popup>
                 <strong>You are here</strong>
               </Popup>
@@ -238,7 +289,11 @@ export default function MapPage() {
         )}
 
         {visibleUsers.map((u) => (
-          <Marker key={u.id} position={[u.latitude, u.longitude]} icon={userIcon}>
+          <Marker
+            key={u.id}
+            position={pinCoords[`user-${u.id}`] || [u.latitude, u.longitude]}
+            icon={userIcon}
+          >
             <Popup>
               <div className="min-w-[160px] max-w-[220px] space-y-2">
                 <div>
@@ -267,11 +322,15 @@ export default function MapPage() {
 
         {visibleListings.map((item) => {
           const icon = listingIcons[item.category] || listingIcons.SHOP;
-          const desc = item.description || '';
+          const desc = item.description ? String(item.description) : '';
           const shortDesc = desc.length > 120 ? `${desc.slice(0, 120).trimEnd()}…` : desc;
 
           return (
-            <Marker key={`listing-${item.id}`} position={[item.latitude, item.longitude]} icon={icon}>
+            <Marker
+              key={`listing-${item.id}`}
+              position={pinCoords[`listing-${item.id}`] || [item.latitude, item.longitude]}
+              icon={icon}
+            >
               <Popup>
                 <div className="min-w-[175px] max-w-[220px] space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -287,7 +346,11 @@ export default function MapPage() {
                   <p className="break-words [overflow-wrap:anywhere] text-xs text-slate-300">{shortDesc}</p>
                   {!item.mine && item.ownerId && (
                     <button
-                      onClick={() => navigate(`/chat/${item.ownerId}`, { state: { name: item.ownerName } })}
+                      onClick={() =>
+                        navigate(`/chat/${item.ownerId}`, {
+                          state: { name: item.ownerName, businessName: item.title },
+                        })
+                      }
                       className="flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
