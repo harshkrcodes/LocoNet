@@ -2,7 +2,6 @@ package com.loconet.backend.controller;
 
 import com.loconet.backend.service.S3MediaService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,16 +20,16 @@ public class MediaController {
     private final S3MediaService s3MediaService;
 
     @PostMapping("/presign-upload")
-    public ResponseEntity> presignUpload(
+    public Map<String, String> presignUpload(
             @RequestParam(defaultValue = "listings") String folder,
             @RequestParam String contentType,
             Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getPrincipal().toString());
-        return ResponseEntity.ok(s3MediaService.createUploadUrl(userId, folder, contentType));
+        return s3MediaService.createUploadUrl(userId, folder, contentType);
     }
 
     @GetMapping("/presign-view")
-    public ResponseEntity> presignView(@RequestParam String key) {
-        return ResponseEntity.ok(Map.of("viewUrl", s3MediaService.createViewUrl(key)));
+    public Map<String, String> presignView(@RequestParam String key) {
+        return Map.of("viewUrl", s3MediaService.createViewUrl(key));
     }
 }
