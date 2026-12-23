@@ -19,5 +19,6 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          cache-dependency-path: Backend/pom.xml
       - name: Compile & Package
-        run: ./mvnw -B -DskipTests package
+        run: chmod +x mvnw && ./mvnw -B -DskipTests package
