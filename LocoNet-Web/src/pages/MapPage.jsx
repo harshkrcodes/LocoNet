@@ -171,10 +171,20 @@ export default function MapPage() {
 
   const center = position || DEFAULT_CENTER;
   const zoom = position ? ZOOM_BY_RADIUS[radius] : DEFAULT_ZOOM;
-  const visibleUsers = useMemo(
-    () => users.filter((u) => u.latitude != null && u.longitude != null),
+
+  const sortedUsers = useMemo(
+    () =>
+      [...users].sort(
+        (a, b) => (a.distanceInMeters ?? Number.MAX_SAFE_INTEGER) - (b.distanceInMeters ?? Number.MAX_SAFE_INTEGER)
+      ),
     [users]
   );
+
+  const visibleUsers = useMemo(
+    () => sortedUsers.filter((u) => u.latitude != null && u.longitude != null),
+    [sortedUsers]
+  );
+
   const visibleListings = useMemo(
     () => (showListings ? listings.filter((l) => l.latitude != null && l.longitude != null) : []),
     [listings, showListings]
@@ -197,7 +207,7 @@ export default function MapPage() {
               <Users className="h-4 w-4 text-indigo-400" />
               {loadingNearby
                 ? 'Searching…'
-                : `${visibleUsers.length} nearby · ${listings.length} places`}
+                : `${sortedUsers.length} nearby · ${listings.length} places`}
             </div>
             {(loadingNearby || locating) && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
           </div>
@@ -250,6 +260,31 @@ export default function MapPage() {
             </button>
           </div>
 
+          {sortedUsers.length > 0 && (
+            <div className="max-h-52 space-y-1.5 overflow-y-auto border-t border-slate-800 pt-2">
+              {sortedUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/80 px-2.5 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-100">{u.fullName}</p>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {u.bio || u.intent || 'Nearby member'} · {formatDistance(u.distanceInMeters)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/chat/${u.id}`, { state: { name: u.fullName } })}
+                    className="shrink-0 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                  >
+                    Message
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {position && (
             <p className="text-[11px] text-slate-500">
               Using your GPS location · {position.lat.toFixed(4)}, {position.lon.toFixed(4)}
@@ -300,6 +335,7 @@ export default function MapPage() {
                   <p className="break-words text-sm font-semibold">{u.fullName}</p>
                   <p className="text-xs text-slate-400">{formatDistance(u.distanceInMeters)} away</p>
                 </div>
+                {u.bio && <p className="break-words text-xs text-slate-300">{u.bio}</p>}
                 <div className="flex flex-wrap gap-1.5 text-[11px]">
                   {u.intent && (
                     <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-indigo-300">{u.intent}</span>

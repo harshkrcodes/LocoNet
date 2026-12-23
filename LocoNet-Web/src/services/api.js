@@ -41,9 +41,20 @@ api.interceptors.response.use(
   }
 );
 
+export async function uploadToPresignedUrl(uploadUrl, file) {
+  const res = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  });
+  if (!res.ok) {
+    throw new Error(`S3 upload failed (${res.status})`);
+  }
+}
+
 export function getErrorMessage(err, fallback = 'Something went wrong. Please try again.') {
   if (!err?.response) {
-    return 'Cannot reach the server. Check your connection or VITE_API_BASE_URL.';
+    return err?.message || 'Cannot reach the server. Check your connection or VITE_API_BASE_URL.';
   }
   const data = err.response.data;
   if (typeof data === 'string' && data.trim()) return data;
