@@ -21,4 +21,4 @@ jobs:
           cache: maven
           cache-dependency-path: Backend/pom.xml
       - name: Compile & Package
-        run: chmod +x mvnw && ./mvnw -B -DskipTests package
+        run: mvn -B -DskipTests package
