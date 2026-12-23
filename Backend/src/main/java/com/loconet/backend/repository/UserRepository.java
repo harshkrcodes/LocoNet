@@ -42,7 +42,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         WHERE u.id <> :excludeUserId
           AND u.home_location IS NOT NULL
           AND u.updated_at >= NOW() - INTERVAL '30 minutes'
-          AND (CAST(:blockedIds AS uuid[]) IS NULL OR u.id <> ALL(CAST(:blockedIds AS uuid[])))
+          AND (COALESCE(:blockedIds) IS NULL OR u.id NOT IN (:blockedIds))
           AND ST_DWithin(
                 u.home_location::geography,
                 ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
@@ -55,7 +55,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             @Param("lon") double lon,
             @Param("radiusMeters") double radiusMeters,
             @Param("excludeUserId") UUID excludeUserId,
-            @Param("blockedIds") UUID[] blockedIds
+            @Param("blockedIds") List<UUID> blockedIds
     );
 
     @Query(value = """
@@ -75,7 +75,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         WHERE u.id <> :excludeUserId
           AND u.home_location IS NOT NULL
           AND u.updated_at >= NOW() - INTERVAL '30 minutes'
-          AND (CAST(:blockedIds AS uuid[]) IS NULL OR u.id <> ALL(CAST(:blockedIds AS uuid[])))
+          AND (COALESCE(:blockedIds) IS NULL OR u.id NOT IN (:blockedIds))
           AND ST_DWithin(
                 u.home_location::geography,
                 ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
@@ -89,7 +89,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             @Param("lon") double lon,
             @Param("radiusMeters") double radiusMeters,
             @Param("excludeUserId") UUID excludeUserId,
-            @Param("blockedIds") UUID[] blockedIds,
+            @Param("blockedIds") List<UUID> blockedIds,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
