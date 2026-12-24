@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Briefcase, ImagePlus, Loader2, MessageCircle, Plus, RefreshCw, Rocket, Store, Trash2, X } from 'lucide-react';
-import api, { getErrorMessage, uploadToPresignedUrl } from '../services/api';
+import api, { getErrorMessage } from '../services/api';
 import { formatDistance, loadLocation } from '../utils/location';
 import { btnGhost } from '../utils/ui';
 
@@ -20,6 +20,29 @@ const CATEGORIES = [
 
 const DESC_LIMIT = 120;
 const getCatMeta = (key) => CATEGORIES.find((c) => c.key === key) || CATEGORIES[1];
+
+const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+
+async function uploadToCloudinary(file) {
+  if (!CLOUD_NAME || !UPLOAD_PRESET) {
+    throw new Error('Cloudinary env vars are not configured.');
+  }
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', UPLOAD_PRESET);
+  formData.append('folder', 'loconet/listings');
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    throw new Error('Cloudinary image upload failed.');
+  }
+  const data = await res.json();
+  return data.secure_url;
+}
 
 export default function ExplorePage() {
   const navigate = useNavigate();
@@ -70,20 +93,17 @@ export default function ExplorePage() {
     setSubmitting(true);
     setError('');
     try {
-      let mediaKey = null;
+      let mediaUrl = null;
       if (photoFile) {
-        const presignRes = await api.post('/api/media/presign-upload', null, {
-          params: { folder: 'listings', contentType: photoFile.type || 'image/jpeg' },
-        });
-        await uploadToPresignedUrl(presignRes.data.uploadUrl, photoFile);
-        mediaKey = presignRes.data.key;
+        mediaUrl = await uploadToCloudinary(photoFile);
       }
 
       await api.post('/api/listings', {
         title,
         category: formCategory,
         description,
-        mediaKey,
+        mediaUrl,
+        mediaKey: mediaUrl,
         lat: position.lat,
         lon: position.lon,
       });
@@ -191,7 +211,7 @@ export default function ExplorePage() {
           <div>
             <label className="mb-1 flex items-center gap-1.5 text-xs text-slate-400">
               <ImagePlus className="h-3.5 w-3.5" />
-              Photo (optional — uploaded directly to S3)
+              Photo (optional — uploaded to Cloudinary)
             </label>
             <input
               type="file"
@@ -263,6 +283,7 @@ export default function ExplorePage() {
             const isLong = desc.length > DESC_LIMIT;
             const isExpanded = !!expandedIds[item.id];
             const visibleDesc = isLong && !isExpanded ? `${desc.slice(0, DESC_LIMIT).trimEnd()}…` : desc;
+            const imageUrl = item.mediaUrl || (item.mediaKey?.startsWith('http') ? item.mediaKey : null);
 
             return (
               <div
@@ -270,6 +291,14 @@ export default function ExplorePage() {
                 className="flex min-w-0 flex-col justify-between space-y-3 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 p-4"
               >
                 <div className="min-w-0 space-y-2">
+                  {imageUrl && (
+                    <img
+                      src={imageUrl}
+                      alt={item.title}
+                      className="h-36 w-full rounded-lg object-cover"
+                    />
+                  )}
+
                   <div className="flex items-start justify-between gap-2">
                     <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}>
                       <Icon className="h-3 w-3" />
