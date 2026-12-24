@@ -11,7 +11,7 @@ const STATUS = { ACCEPT: 'ACCEPTED', REJECT: 'REJECTED' };
 
 const preview = (text = '') => text.replace(/^↩ Re: ".*?"\n\n/s, '↩ ');
 
-export default function InboxPage() {
+export default function InboxPage({ unreadByUser = {}, onClearUnread }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { subscribe } = useStompClient();
@@ -65,6 +65,7 @@ export default function InboxPage() {
     if (!window.confirm(`Delete your chat with ${row.fullName || 'this user'}?`)) return;
     try {
       await api.delete(`/api/chat/conversations/${row.userId}`);
+      onClearUnread?.(row.userId);
       setInbox((prev) => prev.filter((r) => r.userId !== row.userId));
     } catch (err) {
       setError(getErrorMessage(err));
@@ -148,14 +149,21 @@ export default function InboxPage() {
         ) : (
           <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
             {inbox.map((row) => {
-              const hasUnread = (Number(row.unreadCount) || 0) > 0;
+              const liveUnread = Number(unreadByUser[String(row.userId)]) || 0;
+              const backendUnread = Number(row.unreadCount) || 0;
+              const count = Math.max(liveUnread, backendUnread);
+              const hasUnread = count > 0;
+
               return (
                 <li
                   key={row.userId}
                   className={`flex items-center transition hover:bg-slate-800/60 ${hasUnread ? 'bg-indigo-500/5' : ''}`}
                 >
                   <button
-                    onClick={() => navigate(`/chat/${row.userId}`, { state: { name: row.fullName } })}
+                    onClick={() => {
+                      onClearUnread?.(row.userId);
+                      navigate(`/chat/${row.userId}`, { state: { name: row.fullName } });
+                    }}
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition"
                   >
                     <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600/25 font-bold text-indigo-300">
@@ -179,7 +187,7 @@ export default function InboxPage() {
                         </span>
                         {hasUnread && (
                           <span className="shrink-0 rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-bold text-slate-950">
-                            {row.unreadCount}
+                            {count}
                           </span>
                         )}
                       </div>

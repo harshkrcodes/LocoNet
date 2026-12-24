@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Building2, Inbox, LogOut, MapPin, Megaphone, Radio, Shuffle, Store, User, X } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
@@ -141,41 +141,75 @@ export default function App() {
   const [sosModalOpen, setSosModalOpen] = useState(false);
   const [myActiveSos, setMyActiveSos] = useState(null);
   const [alertBanner, setAlertBanner] = useState(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadByUser, setUnreadByUser] = useState({});
 
-  const refreshUnreadCount = useCallback(async () => {
-    if (!isAuthenticated) {
-      setUnreadCount(0);
-      return;
-    }
-    try {
-      const res = await api.get('/api/inbox');
-      const rows = Array.isArray(res.data) ? res.data : [];
-      const total = rows.reduce((sum, r) => sum + (Number(r.unreadCount) || 0), 0);
-      setUnreadCount(total);
-    } catch {
-      // ignore transient network errors
-    }
-  }, [isAuthenticated]);
+  const unreadCount = useMemo(
+    () => Object.values(unreadByUser).reduce((sum, n) => sum + (Number(n) || 0), 0),
+    [unreadByUser]
+  );
 
+  const clearUnreadForUser = useCallback((userId) => {
+    if (!userId) return;
+    const key = String(userId);
+    setUnreadByUser((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  // Seed unread counts from backend on login
   useEffect(() => {
     if (!isAuthenticated) {
-      setUnreadCount(0);
+      setUnreadByUser({});
       return;
     }
-    const timer = setTimeout(() => {
-      refreshUnreadCount();
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [isAuthenticated, location.pathname, refreshUnreadCount]);
+    let cancelled = false;
+    api
+      .get('/api/inbox')
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setUnreadByUser((prev) => {
+          const next = { ...prev };
+          for (const r of rows) {
+            const count = Number(r.unreadCount) || 0;
+            if (r.userId && count > 0) {
+              const key = String(r.userId);
+              next[key] = Math.max(next[key] || 0, count);
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  // Clear unread dot automatically when opening that user's chat
+  useEffect(() => {
+    if (location.pathname.startsWith('/chat/')) {
+      const chatUserId = location.pathname.split('/')[2];
+      if (chatUserId) {
+        clearUnreadForUser(chatUserId);
+      }
+    }
+  }, [location.pathname, clearUnreadForUser]);
 
   const handleIncomingMessage = useCallback(
     (msg) => {
-      const activeChatPath = msg?.senderId ? `/chat/${msg.senderId}` : null;
-      if (activeChatPath && location.pathname === activeChatPath) {
+      const senderId = msg?.senderId ? String(msg.senderId) : null;
+      if (!senderId) return;
+      if (location.pathname === `/chat/${senderId}`) {
         return;
       }
-      setUnreadCount((c) => c + 1);
+      setUnreadByUser((prev) => ({
+        ...prev,
+        [senderId]: (prev[senderId] || 0) + 1,
+      }));
     },
     [location.pathname]
   );
@@ -253,7 +287,14 @@ export default function App() {
           <Route path="/shouts" element={<ProtectedRoute><ShoutsPage /></ProtectedRoute>} />
           <Route path="/explore" element={<ProtectedRoute><ExplorePage /></ProtectedRoute>} />
           <Route path="/random" element={<ProtectedRoute><RandomMatchPage /></ProtectedRoute>} />
-          <Route path="/inbox" element={<ProtectedRoute><InboxPage /></ProtectedRoute>} />
+          <Route
+            path="/inbox"
+            element={
+              <ProtectedRoute>
+                <InboxPage unreadByUser={unreadByUser} onClearUnread={clearUnreadForUser} />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/chat/:userId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
           <Route path="/rooms" element={<ProtectedRoute><RoomsPage /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
