@@ -33,6 +33,7 @@ public class LocalListingService {
             String title,
             String category,
             String description,
+            String mediaUrl,
             double lat,
             double lon
     ) {}
@@ -42,6 +43,7 @@ public class LocalListingService {
             String title,
             String category,
             String description,
+            String mediaUrl,
             UUID ownerId,
             String ownerName,
             double distanceInMeters,
@@ -58,6 +60,7 @@ public class LocalListingService {
         String title = req.title() == null ? "" : req.title().trim();
         String desc = req.description() == null ? "" : req.description().trim();
         String category = req.category() == null ? "SHOP" : req.category().trim().toUpperCase(Locale.ROOT);
+        String mediaUrl = (req.mediaUrl() == null || req.mediaUrl().isBlank()) ? null : req.mediaUrl().trim();
 
         validateCoordinates(req.lat(), req.lon());
 
@@ -69,6 +72,9 @@ public class LocalListingService {
         }
         if (!VALID_CATEGORIES.contains(category)) {
             throw new IllegalArgumentException("Invalid category. Use SHOP, FREELANCER, or STARTUP.");
+        }
+        if (mediaUrl != null && mediaUrl.length() > 1000) {
+            throw new IllegalArgumentException("Media URL is too long.");
         }
 
         profanityFilterService.assertClean(title, "Title");
@@ -82,6 +88,7 @@ public class LocalListingService {
                 .title(title)
                 .category(category)
                 .description(desc)
+                .mediaUrl(mediaUrl)
                 .location(point)
                 .build());
 
@@ -174,6 +181,7 @@ public class LocalListingService {
                 l.getTitle(),
                 l.getCategory(),
                 l.getDescription(),
+                l.getMediaUrl(),
                 ownerId,
                 ownerName,
                 distanceInMeters,

@@ -36,6 +36,9 @@ public class LocalListing {
     @Column(nullable = false, columnDefinition = "text")
     private String description;
 
+    @Column(name = "media_url", length = 1000)
+    private String mediaUrl;
+
     @Column(name = "location", nullable = false, columnDefinition = "geography(Point,4326)")
     private Point location;
 
