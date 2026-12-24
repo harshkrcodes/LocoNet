@@ -27,6 +27,7 @@ import java.util.UUID;
 @RestController
 public class ChatController {
 
+    private static final String QUEUE_READ_RECEIPTS = "/queue/read-receipts";
     private static final String QUEUE_MESSAGES = "/queue/messages";
     private static final String QUEUE_DELETIONS = "/queue/message-deletions";
 
@@ -91,6 +92,14 @@ public class ChatController {
             @AuthenticationPrincipal UUID currentUserId,
             @RequestParam UUID otherUserId
     ) {
+        int updated = chatService.markMessagesAsRead(currentUserId, otherUserId);
+        if (updated > 0) {
+            messagingTemplate.convertAndSendToUser(
+                    otherUserId.toString(),
+                    QUEUE_READ_RECEIPTS,
+                    Map.of("readerId", currentUserId)
+            );
+        }
         return ResponseEntity.ok(chatService.getChatHistory(currentUserId, otherUserId));
     }
 

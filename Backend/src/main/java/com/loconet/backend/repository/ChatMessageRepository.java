@@ -3,6 +3,7 @@ package com.loconet.backend.repository;
 import com.loconet.backend.entity.ChatMessage;
 import com.loconet.backend.dto.InboxProjection;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,11 +18,16 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
             "ORDER BY m.timestamp ASC")
     List<ChatMessage> findChatHistory(@Param("userAId") UUID userAId, @Param("userBId") UUID userBId);
 
-    // 🔥 FIX: Mutual Messaging Logic - checks if BOTH users have sent at least one message
     @Query("SELECT CASE WHEN COUNT(DISTINCT m.senderId) = 2 THEN true ELSE false END FROM ChatMessage m WHERE " +
             "((m.senderId = :user1 AND m.receiverId = :user2) OR " +
             "(m.senderId = :user2 AND m.receiverId = :user1))")
     boolean hasChatHistory(@Param("user1") UUID user1, @Param("user2") UUID user2);
+
+    @Modifying
+    @Query("UPDATE ChatMessage m SET m.status = com.loconet.backend.entity.MessageStatus.READ " +
+            "WHERE m.senderId = :senderId AND m.receiverId = :receiverId " +
+            "AND m.status <> com.loconet.backend.entity.MessageStatus.READ")
+    int markMessagesAsRead(@Param("senderId") UUID senderId, @Param("receiverId") UUID receiverId);
 
     @Query(value = """
         SELECT 
@@ -29,7 +35,13 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
             u.full_name AS fullName,
             m.content AS lastMessage,
             m.timestamp AS timestamp,
-            0 AS unreadCount
+            COALESCE((
+                SELECT COUNT(*)
+                FROM chat_messages cm
+                WHERE cm.sender_id = u.id
+                  AND cm.receiver_id = :userId
+                  AND cm.status <> 'READ'
+            ), 0) AS unreadCount
         FROM users u
         JOIN (
             SELECT DISTINCT ON (partner_id) 

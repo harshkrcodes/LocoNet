@@ -170,6 +170,17 @@ export default function ChatPage() {
     [subscribe]
   );
 
+  useEffect(
+    () =>
+      subscribe('/user/queue/read-receipts', (evt) => {
+        if (!evt?.readerId || !sameId(evt.readerId, peerId)) return;
+        setMessages((prev) =>
+          prev.map((m) => (sameId(m.senderId, user?.userId) ? { ...m, status: 'READ' } : m))
+        );
+      }),
+    [subscribe, peerId, user?.userId]
+  );
+
   useEffect(() => subscribe('/user/queue/errors', (payload) => setError(errorText(payload))), [subscribe]);
 
   useEffect(() => {

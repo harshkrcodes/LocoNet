@@ -82,6 +82,11 @@ public class ChatService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional
+    public int markMessagesAsRead(UUID readerId, UUID senderId) {
+        return chatMessageRepository.markMessagesAsRead(senderId, readerId);
+    }
+
     /**
      * Deletes one of the caller's own messages (for both participants).
      * @return the deleted message's identifiers so the controller can broadcast the removal.
