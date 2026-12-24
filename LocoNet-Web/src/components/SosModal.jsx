@@ -110,10 +110,10 @@ export default function SosModal({ open, onClose, activeSos, onSosTriggered, onS
         </p>
 
         {activeSos?.status === 'ACTIVE' && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-            <div className="text-xs text-amber-200">
-              <p className="font-semibold">Active SOS: {activeSos.category}</p>
-              <p className="text-amber-300/80">{activeSos.note || 'Nearby users notified'}</p>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/50 bg-amber-950/90 p-3">
+            <div className="text-xs text-amber-100">
+              <p className="font-semibold text-amber-200">Active SOS: {activeSos.category}</p>
+              <p className="text-amber-100/85">{activeSos.note || 'Nearby users notified'}</p>
             </div>
             <button
               type="button"
