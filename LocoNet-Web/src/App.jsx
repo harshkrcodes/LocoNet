@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Building2, Inbox, LogOut, MapPin, Megaphone, Radio, Shuffle, Store, User, X } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
 import { CallProvider } from './context/CallContext.jsx';
 import { subscribe, useStompClient } from './hooks/useStompClient.js';
+import api from './services/api.js';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import GetAppButton from './components/GetAppButton.jsx';
 import SosModal from './components/SosModal.jsx';
@@ -34,7 +35,7 @@ function PublicOnlyRoute({ children }) {
 }
 
 const linkCls = ({ isActive }) =>
-  'flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium transition sm:px-3 ' +
+  'relative flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium transition sm:px-3 ' +
   (isActive ? 'bg-indigo-600/20 text-indigo-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100');
 
 const NAV = [
@@ -47,7 +48,7 @@ const NAV = [
   { to: '/profile', label: 'Profile', icon: User },
 ];
 
-function Navbar({ onOpenSos, hasActiveSos }) {
+function Navbar({ onOpenSos, hasActiveSos, unreadCount }) {
   const { logout } = useAuth();
   return (
     <header className="sticky top-0 z-[2000] h-14 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
@@ -58,12 +59,25 @@ function Navbar({ onOpenSos, hasActiveSos }) {
         </NavLink>
 
         <nav className="flex items-center gap-0.5 sm:gap-1">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} className={linkCls} aria-label={label}>
-              <Icon className="h-4 w-4" />
-              <span className="hidden md:inline">{label}</span>
-            </NavLink>
-          ))}
+          {NAV.map(({ to, label, icon: Icon }) => {
+            const showBadge = to === '/inbox' && unreadCount > 0;
+            return (
+              <NavLink key={to} to={to} className={linkCls} aria-label={label}>
+                <span className="relative inline-flex">
+                  <Icon className="h-4 w-4" />
+                  {showBadge && (
+                    <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-slate-950" />
+                  )}
+                </span>
+                <span className="hidden md:inline">{label}</span>
+                {showBadge && (
+                  <span className="hidden rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950 md:inline">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="flex items-center gap-1">
@@ -96,7 +110,7 @@ function Navbar({ onOpenSos, hasActiveSos }) {
   );
 }
 
-function RealtimeSosBridge({ onIncomingAlert }) {
+function RealtimeBridge({ onIncomingAlert, onIncomingMessage }) {
   useStompClient();
 
   useEffect(() => {
@@ -107,11 +121,15 @@ function RealtimeSosBridge({ onIncomingAlert }) {
     };
     const unsubTopic = subscribe('/topic/sos', onAlert);
     const unsubQueue = subscribe('/user/queue/sos', onAlert);
+    const unsubMessages = subscribe('/user/queue/messages', (msg) => {
+      onIncomingMessage(msg);
+    });
     return () => {
       unsubTopic();
       unsubQueue();
+      unsubMessages();
     };
-  }, [onIncomingAlert]);
+  }, [onIncomingAlert, onIncomingMessage]);
 
   return null;
 }
@@ -119,29 +137,78 @@ function RealtimeSosBridge({ onIncomingAlert }) {
 export default function App() {
   const { isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [sosModalOpen, setSosModalOpen] = useState(false);
   const [myActiveSos, setMyActiveSos] = useState(null);
   const [alertBanner, setAlertBanner] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  const handleIncomingSos = (payload) => {
-    if (payload.status === 'RESOLVED') {
-      if (alertBanner?.id === payload.id) setAlertBanner(null);
-      if (myActiveSos?.id === payload.id) setMyActiveSos(null);
+  const refreshUnreadCount = useCallback(async () => {
+    if (!isAuthenticated) {
+      setUnreadCount(0);
       return;
     }
-    if (user?.id && payload.senderId === user.id) {
-      setMyActiveSos(payload);
+    try {
+      const res = await api.get('/api/inbox');
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const total = rows.reduce((sum, r) => sum + (Number(r.unreadCount) || 0), 0);
+      setUnreadCount(total);
+    } catch {
+      // ignore transient network errors
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnreadCount(0);
       return;
     }
-    setAlertBanner(payload);
-  };
+    const timer = setTimeout(() => {
+      refreshUnreadCount();
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, location.pathname, refreshUnreadCount]);
+
+  const handleIncomingMessage = useCallback(
+    (msg) => {
+      const activeChatPath = msg?.senderId ? `/chat/${msg.senderId}` : null;
+      if (activeChatPath && location.pathname === activeChatPath) {
+        return;
+      }
+      setUnreadCount((c) => c + 1);
+    },
+    [location.pathname]
+  );
+
+  const handleIncomingSos = useCallback(
+    (payload) => {
+      if (payload.status === 'RESOLVED') {
+        setAlertBanner((prev) => (prev?.id === payload.id ? null : prev));
+        setMyActiveSos((prev) => (prev?.id === payload.id ? null : prev));
+        return;
+      }
+      if (user?.id && payload.senderId === user.id) {
+        setMyActiveSos(payload);
+        return;
+      }
+      setAlertBanner(payload);
+    },
+    [user?.id]
+  );
 
   const shell = (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       {isAuthenticated ? (
         <>
-          <RealtimeSosBridge onIncomingAlert={handleIncomingSos} />
-          <Navbar onOpenSos={() => setSosModalOpen(true)} hasActiveSos={myActiveSos?.status === 'ACTIVE'} />
+          <RealtimeBridge
+            onIncomingAlert={handleIncomingSos}
+            onIncomingMessage={handleIncomingMessage}
+          />
+          <Navbar
+            onOpenSos={() => setSosModalOpen(true)}
+            hasActiveSos={myActiveSos?.status === 'ACTIVE'}
+            unreadCount={unreadCount}
+          />
           {alertBanner && (
             <div className="sticky top-14 z-[1900] flex items-center justify-between gap-3 border-b border-red-500/40 bg-red-950/95 px-4 py-2.5 text-xs text-red-100 backdrop-blur">
               <div className="flex items-center gap-2">

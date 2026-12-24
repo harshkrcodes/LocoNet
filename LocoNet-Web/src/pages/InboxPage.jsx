@@ -7,10 +7,8 @@ import { useStompClient } from '../hooks/useStompClient';
 import { parseServerDate, timeAgo } from '../utils/time';
 import { btnGhost } from '../utils/ui';
 
-// MatchStatus enum values are not in web-api-context.txt — adjust these two if your enum differs.
 const STATUS = { ACCEPT: 'ACCEPTED', REJECT: 'REJECTED' };
 
-// Preview text for a message that quotes a shout ("↩ Re: "…"\n\nreply")
 const preview = (text = '') => text.replace(/^↩ Re: ".*?"\n\n/s, '↩ ');
 
 export default function InboxPage() {
@@ -26,8 +24,8 @@ export default function InboxPage() {
 
   const load = useCallback(async () => {
     const [inboxRes, pendingRes] = await Promise.allSettled([
-      api.get('/api/inbox'), // InboxProjection[] { userId, fullName, lastMessage, timestamp, unreadCount }
-      api.get('/api/connections/pending'), // ConnectionResponseDTO[]
+      api.get('/api/inbox'),
+      api.get('/api/connections/pending'),
     ]);
     if (inboxRes.status === 'fulfilled') {
       const list = Array.isArray(inboxRes.value.data) ? [...inboxRes.value.data] : [];
@@ -49,10 +47,8 @@ export default function InboxPage() {
     load();
   }, [load]);
 
-  // Any new 1-on-1 message refreshes the list in real time
   useEffect(() => subscribe('/user/queue/messages', () => load()), [subscribe, load]);
 
-  // PUT /api/connections/respond?connectionId=&status=
   const respond = async (connectionId, status) => {
     setBusyId(connectionId);
     try {
@@ -65,7 +61,6 @@ export default function InboxPage() {
     }
   };
 
-  // DELETE /api/chat/conversations/{otherUserId} — hides the conversation for me only
   const deleteChat = async (row) => {
     if (!window.confirm(`Delete your chat with ${row.fullName || 'this user'}?`)) return;
     try {
@@ -152,42 +147,55 @@ export default function InboxPage() {
           </p>
         ) : (
           <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
-            {inbox.map((row) => (
-              <li key={row.userId} className="flex items-center hover:bg-slate-800/60">
-                <button
-                  onClick={() => navigate(`/chat/${row.userId}`, { state: { name: row.fullName } })}
-                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition"
+            {inbox.map((row) => {
+              const hasUnread = (Number(row.unreadCount) || 0) > 0;
+              return (
+                <li
+                  key={row.userId}
+                  className={`flex items-center transition hover:bg-slate-800/60 ${hasUnread ? 'bg-indigo-500/5' : ''}`}
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600/25 font-bold text-indigo-300">
-                    {(row.fullName || '?').charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-semibold">{row.fullName}</span>
-                      <span className="shrink-0 text-[11px] text-slate-500">{timeAgo(row.timestamp)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`truncate text-sm ${row.unreadCount > 0 ? 'text-slate-200' : 'text-slate-500'}`}>
-                        {preview(row.lastMessage)}
-                      </span>
-                      {row.unreadCount > 0 && (
-                        <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                          {row.unreadCount}
-                        </span>
+                  <button
+                    onClick={() => navigate(`/chat/${row.userId}`, { state: { name: row.fullName } })}
+                    className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition"
+                  >
+                    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600/25 font-bold text-indigo-300">
+                      {(row.fullName || '?').charAt(0).toUpperCase()}
+                      {hasUnread && (
+                        <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-slate-950" />
                       )}
                     </div>
-                  </div>
-                </button>
-                <button
-                  onClick={() => deleteChat(row)}
-                  className="mr-2 shrink-0 rounded-lg p-2 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
-                  aria-label="Delete chat"
-                  title="Delete chat"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </li>
-            ))}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`truncate text-sm ${hasUnread ? 'font-bold text-white' : 'font-semibold'}`}>
+                          {row.fullName}
+                        </span>
+                        <span className={`shrink-0 text-[11px] ${hasUnread ? 'font-semibold text-emerald-400' : 'text-slate-500'}`}>
+                          {timeAgo(row.timestamp)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`truncate text-sm ${hasUnread ? 'font-medium text-slate-100' : 'text-slate-500'}`}>
+                          {preview(row.lastMessage)}
+                        </span>
+                        {hasUnread && (
+                          <span className="shrink-0 rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-bold text-slate-950">
+                            {row.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => deleteChat(row)}
+                    className="mr-2 shrink-0 rounded-lg p-2 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
+                    aria-label="Delete chat"
+                    title="Delete chat"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
