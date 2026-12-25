@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Lightbulb, Loader2, Send, Sparkles, X } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
@@ -23,7 +23,53 @@ function renderWithLinks(text = '') {
       ? `mailto:${clean}`
       : /^https?:\/\//i.test(clean)
         ? clean
-        : `https://${clean}`;  return ( <span key={idx}> <a href={href} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-indigo-400 underline decoration-indigo-400/70 underline-offset-2 transition hover:text-indigo-300" > {clean} </a> {trail} </span> ); }); }  /* ───────────────────────── Floating assistant + drawer ───────────────────────── */  export default function AiAssistantWidget() { const { pathname } = useLocation(); const { user } = useAuth(); const firstName = useMemo( () => (user?.fullName || user?.name || user?.username || user?.displayName || '').trim().split(/\s+/)[0] || '', [user?.fullName, user?.name, user?.username, user?.displayName] );  const greetingText = firstName ? `Hi ${firstName}, I'm LocoNet AI. Ask me how anything in LocoNet works.`
+        : `https://${clean}`;
+
+    return (
+      <span key={idx}>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all font-medium text-indigo-400 underline decoration-indigo-400/70 underline-offset-2 transition hover:text-indigo-300"
+        >
+          {clean}
+        </a>
+        {trail}
+      </span>
+    );
+  });
+}
+
+/* ───────────────────────── Floating assistant + drawer ───────────────────────── */
+
+export default function AiAssistantWidget() {
+  const { pathname } = useLocation();
+  const { user } = useAuth();
+  const [firstName, setFirstName] = useState('');
+
+  useEffect(() => {
+    if (!user?.userId) {
+      setFirstName('');
+      return;
+    }
+    let active = true;
+    api
+      .get(`/api/users/${user.userId}`)
+      .catch(() => api.get('/api/users/me'))
+      .then(({ data }) => {
+        if (!active) return;
+        const raw = data?.fullName || data?.name || data?.username || '';
+        setFirstName(raw.trim().split(/\s+/)[0] || '');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.userId]);
+
+  const greetingText = firstName
+    ? `Hi ${firstName}, I'm LocoNet AI. Ask me how anything in LocoNet works.`
     : "Hi, I'm LocoNet AI. Ask me how anything in LocoNet works.";
 
   const [open, setOpen] = useState(false);
@@ -32,7 +78,7 @@ function renderWithLinks(text = '') {
   const [loading, setLoading] = useState(false);
   const endRef = useRef(null);
 
-  // Update initial greeting if user profile loads after mount
+  // Update initial greeting once user's first name loads
   useEffect(() => {
     setMessages((prev) =>
       prev.length === 1 && prev[0].role === 'ai' ? [{ role: 'ai', text: greetingText }] : prev
