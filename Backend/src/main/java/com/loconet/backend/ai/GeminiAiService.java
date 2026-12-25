@@ -90,12 +90,17 @@ public class GeminiAiService {
         this.mapper = mapper;
     }
 
-    public TextResult assistant(String message) {
+    public TextResult assistant(String message, String userName) {
         String msg = truncate(safe(message), 500);
+        String name = truncate(safe(userName), 40);
         if (msg.isEmpty()) {
-            return new TextResult("Hey! Ask me anything about LocoNet — Nearby Map, Emergency SOS, Explore Nearby, Smart Matches, Shouts, Rooms, Random Match, Inbox, Chat, calls, or Blocking.", true);
+            String hi = name.isEmpty() ? "Hey!" : "Hey " + name + "!";
+            return new TextResult(hi + " Ask me anything about LocoNet — Nearby Map, Emergency SOS, Explore Nearby, Smart Matches, Shouts, Rooms, Random Match, Inbox, Chat, calls, or Blocking.", true);
         }
-        Optional<String> out = generate(ASSISTANT_SYSTEM, msg, 0.4, 300);
+        String systemPrompt = name.isEmpty()
+                ? ASSISTANT_SYSTEM
+                : ASSISTANT_SYSTEM + "\nCurrent user's first name: " + name + ". Naturally address them by their first name occasionally to feel warm and interactive.";
+        Optional<String> out = generate(systemPrompt, msg, 0.4, 300);
         if (out.isPresent()) {
             return new TextResult(truncate(out.get().replace("**", "").replace("`", ""), 1200), false);
         }

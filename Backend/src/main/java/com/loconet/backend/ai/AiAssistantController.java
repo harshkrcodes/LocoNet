@@ -20,7 +20,7 @@ public class AiAssistantController {
 
     private static final Logger log = LoggerFactory.getLogger(AiAssistantController.class);
 
-    public record AssistantRequest(String message) {}
+    public record AssistantRequest(String message, String userName) {}
     public record AssistantResponse(String reply, boolean fallback) {}
 
     public record PolishRequest(String text, String type) {}
@@ -38,7 +38,10 @@ public class AiAssistantController {
     @PostMapping("/assistant")
     public ResponseEntity<AssistantResponse> assistant(@RequestBody(required = false) AssistantRequest req) {
         try {
-            GeminiAiService.TextResult r = ai.assistant(req == null ? null : req.message());
+            GeminiAiService.TextResult r = ai.assistant(
+                    req == null ? null : req.message(),
+                    req == null ? null : req.userName()
+            );
             return ResponseEntity.ok(new AssistantResponse(r.text(), r.fallback()));
         } catch (Exception e) {
             log.warn("assistant failed: {}", e.getClass().getSimpleName());

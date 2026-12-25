@@ -1,27 +1,75 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Lightbulb, Loader2, Send, Sparkles, X } from 'lucide-react';
 import api, { getErrorMessage } from '../services/api';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const QUICK_PROMPTS = ['How do Shouts work?', 'How do I join a Room?', 'When can I call someone?'];
 
-const GREETING = {
-  role: 'ai',
-  text: "Hi, I'm LocoNet AI. Ask me how anything in LocoNet works.",
-};
+const LINK_RE = /(https?:\/\/[^\s]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g;
+
+function renderWithLinks(text = '') {
+  const parts = String(text).split(LINK_RE);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const isUrl = /^https?:\/\//i.test(part);
+    const isEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(part);
+    if (!isUrl && !isEmail) return <span key={idx}>{part}</span>;
+
+    // Strip trailing punctuation like ".", ",", ")" from the clickable href
+    const match = part.match(/^(.*?)([.,!?;:)]*)$/);
+    const clean = match ? match[1] : part;
+    const trail = match ? match[2] : '';
+    const href = isEmail ? `mailto:${clean}` : clean;
+
+    return (
+      <span key={idx}>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all underline decoration-indigo-400/70 underline-offset-2 transition hover:text-indigo-300"
+        >
+          {clean}
+        </a>
+        {trail}
+      </span>
+    );
+  });
+}
 
 /* ───────────────────────── Floating assistant + drawer ───────────────────────── */
 
 export default function AiAssistantWidget() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  const firstName = useMemo(
+    () => (user?.fullName || user?.name || '').trim().split(/\s+/)[0] || '',
+    [user?.fullName, user?.name]
+  );
+
+  const greetingText = firstName
+    ? `Hi ${firstName}, I'm LocoNet AI. Ask me how anything in LocoNet works.`
+    : "Hi, I'm LocoNet AI. Ask me how anything in LocoNet works.";
+
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState([GREETING]);
+  const [messages, setMessages] = useState([{ role: 'ai', text: greetingText }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const endRef = useRef(null);
 
-  // Keep clear of the send button on chat screens
-  const bottom = pathname.startsWith('/chat') ? 'bottom-24' : 'bottom-4';
+  // Update initial greeting if user profile loads after mount
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.length === 1 && prev[0].role === 'ai' ? [{ role: 'ai', text: greetingText }] : prev
+    );
+  }, [greetingText]);
+
+  // Keep clear of the send button on chat, rooms, and random screens
+  const bottom =
+    pathname.startsWith('/chat') || pathname.startsWith('/rooms') || pathname.startsWith('/random')
+      ? 'bottom-24'
+      : 'bottom-4';
 
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -43,7 +91,10 @@ export default function AiAssistantWidget() {
     setInput('');
     setLoading(true);
     try {
-      const { data } = await api.post('/api/ai/assistant', { message });
+      const { data } = await api.post('/api/ai/assistant', {
+        message,
+        userName: firstName || undefined,
+      });
       setMessages((m) => [
         ...m,
         { role: 'ai', text: data?.reply || "Sorry, I couldn't come up with an answer. Please try again." },
@@ -104,7 +155,7 @@ export default function AiAssistantWidget() {
                 (m.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200')
               }
             >
-              {m.text}
+              {m.role === 'ai' ? renderWithLinks(m.text) : m.text}
             </p>
           </div>
         ))}
