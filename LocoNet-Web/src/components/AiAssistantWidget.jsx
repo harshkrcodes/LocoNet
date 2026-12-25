@@ -6,50 +6,24 @@ import { useAuth } from '../context/AuthContext.jsx';
 
 const QUICK_PROMPTS = ['How do Shouts work?', 'How do I join a Room?', 'When can I call someone?'];
 
-const LINK_RE = /(https?:\/\/[^\s]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g;
+const LINK_RE = /(https?:\/\/[^\s]+|(?:www\.)?(?:linkedin\.com|github\.com)\/[^\s]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
 
 function renderWithLinks(text = '') {
   const parts = String(text).split(LINK_RE);
   return parts.map((part, idx) => {
     if (!part) return null;
-    const isUrl = /^https?:\/\//i.test(part);
+    const isUrl = /^(https?:\/\/|(?:www\.)?(?:linkedin\.com|github\.com)\/)/i.test(part);
     const isEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(part);
     if (!isUrl && !isEmail) return <span key={idx}>{part}</span>;
 
-    // Strip trailing punctuation like ".", ",", ")" from the clickable href
     const match = part.match(/^(.*?)([.,!?;:)]*)$/);
     const clean = match ? match[1] : part;
     const trail = match ? match[2] : '';
-    const href = isEmail ? `mailto:${clean}` : clean;
-
-    return (
-      <span key={idx}>
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="break-all underline decoration-indigo-400/70 underline-offset-2 transition hover:text-indigo-300"
-        >
-          {clean}
-        </a>
-        {trail}
-      </span>
-    );
-  });
-}
-
-/* ───────────────────────── Floating assistant + drawer ───────────────────────── */
-
-export default function AiAssistantWidget() {
-  const { pathname } = useLocation();
-  const { user } = useAuth();
-  const firstName = useMemo(
-    () => (user?.fullName || user?.name || '').trim().split(/\s+/)[0] || '',
-    [user?.fullName, user?.name]
-  );
-
-  const greetingText = firstName
-    ? `Hi ${firstName}, I'm LocoNet AI. Ask me how anything in LocoNet works.`
+    const href = isEmail
+      ? `mailto:${clean}`
+      : /^https?:\/\//i.test(clean)
+        ? clean
+        : `https://${clean}`;  return ( <span key={idx}> <a href={href} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-indigo-400 underline decoration-indigo-400/70 underline-offset-2 transition hover:text-indigo-300" > {clean} </a> {trail} </span> ); }); }  /* ───────────────────────── Floating assistant + drawer ───────────────────────── */  export default function AiAssistantWidget() { const { pathname } = useLocation(); const { user } = useAuth(); const firstName = useMemo( () => (user?.fullName \vert{}\vert{} user?.name \vert{}\vert{} user?.username \vert{}\vert{} user?.displayName \vert{}\vert{} '').trim().split(/\s+/)[0] \vert{}\vert{} '', [user?.fullName, user?.name, user?.username, user?.displayName] );  const greetingText = firstName ? `Hi ${firstName}, I'm LocoNet AI. Ask me how anything in LocoNet works.`
     : "Hi, I'm LocoNet AI. Ask me how anything in LocoNet works.";
 
   const [open, setOpen] = useState(false);
