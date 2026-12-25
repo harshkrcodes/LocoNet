@@ -138,5 +138,5 @@ LocoNet/
 
 ## Author
 
-Built by **Harsh Kumar** (VIT Bhopal University)  
+Built by **Harsh Kumar**  
 [GitHub](https://github.com/harshkrcodes) · [LinkedIn](https://www.linkedin.com/in/harshkrcodes/) · [harshkrcodes@gmail.com](mailto:harshkrcodes@gmail.com)
