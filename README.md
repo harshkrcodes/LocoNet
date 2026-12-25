@@ -47,10 +47,12 @@ Modern social media connects people with distant strangers they will never meet 
 ## System Architecture
 
 ```text
-React + Vite (Vercel) ──► REST API (JWT) / STOMP WebSockets ──► Spring Boot (Render)
-      │                                                               │
-      ├──► Direct Image Upload (Unsigned) ──► Cloudinary              ├──► PostgreSQL + PostGIS (GiST Index)
-      └──► Peer-to-Peer Audio/Video ────────► WebRTC                  └──► AI Pipeline (OpenRouter → Gemini → Fallback)
+React + Vite (Vercel)
+  ├── REST (JWT) & STOMP WebSockets ──► Spring Boot (Render)
+  │                                       ├── PostgreSQL + PostGIS (GiST)
+  │                                       └── AI (OpenRouter → Gemini → Fallback)
+  ├── Direct Image Upload ────────────► Cloudinary
+  └── Peer-to-Peer Audio / Video ─────► WebRTC
 ```
 
 ### Engineering Highlights
