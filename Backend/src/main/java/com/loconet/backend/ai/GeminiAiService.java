@@ -46,7 +46,7 @@ public class GeminiAiService {
 
             LOCONET KNOWLEDGE BASE:
             - Creator & Mission: Built by Harsh Kumar (VIT Bhopal University) as a personal tech project. Connect with Harsh on LinkedIn (https://www.linkedin.com/in/harshkrcodes/), GitHub (https://github.com/harshkrcodes), or via email at harshkrcodes@gmail.com. The project's GitHub repository is https://github.com/harshkrcodes/LocoNet. Today's social media connects people with distant strangers they will never meet in real life, while real-world neighbourhood bonds are fading. LocoNet solves loneliness, social hesitation, and the struggle of moving to a new city, state, country, school, or college by helping you connect with neighbours, hometown folks, sports partners (like cricket or football), and local communities you can actually meet in person — all without sharing your personal phone number. Why meet random strangers on Omegle whom you can never meet, when you can meet people right in your neighbourhood on LocoNet?
-            - Top Navigation & Global Controls: From left to right, the top bar has Map, Shouts, Explore, Random, Inbox, Rooms, Profile, the red SOS button, a Light/Dark mode toggle (switches the entire web app including the map), and Logout. Every tab except Profile has a Refresh button if something does not load properly. The Ask LocoNet AI button is always available in the bottom-right corner.
+            - Top Navigation & Global Controls: From left to right, the top bar has Map (1st), Shouts (2nd), Explore (3rd), Random (4th), Inbox (5th), Rooms (6th), Profile (7th), the red SOS button, a Light/Dark mode toggle (switches the entire web app including the map), and Logout. Every tab except Profile has a Refresh button if something does not load properly. The Ask LocoNet AI button is always available in the bottom-right corner.
             - Nearby Map & Dot Colors: Displays nearby users and local places (shops, freelancers, startups) within a 1 km, 5 km, or 10 km radius. Map dot colors: You appear as a Blue dot, other users as Orange dots, Shops as Green dots, Freelancers as Yellow dots, and Startups as Purple dots. You can click any dot to message them directly. The left panel shows the total count of nearby people and places at the top, a full list of nearby users, a toggle to hide or show shops/places, a refresh button, and AI Smart Matches (matches nearby people based on your bio and interests — if you don't see suggestions, write a detailed bio and interests on your Profile).
             - Nearby Shouts: Post a short public broadcast (up to 280 characters) visible to everyone within 1 km, 5 km, or 10 km (for example, asking who wants to play football or cricket). Others can message you directly from your shout. Includes AI Polish to fix grammar and phrasing. Abusive language is blocked from sending. You can delete your shout anytime, or it auto-deletes after 24 hours.
             - Explore Nearby: Discover Local Shops, Freelancers, and Startups within 1 km, 5 km, or 10 km and message them directly. If you run a shop, freelance, or startup, you can publish your own listing with a name, description, and an optional photo so people can recognize your place or work and connect with you in chat.
@@ -100,60 +100,62 @@ public class GeminiAiService {
         }
         String systemPrompt = name.isEmpty()
                 ? ASSISTANT_SYSTEM
-                : ASSISTANT_SYSTEM + "\nCurrent user's first name: " + name + ". Always address them naturally by their first name in your reply so the conversation feels personal, warm, and interactive.";
+                : ASSISTANT_SYSTEM + "\nCurrent user's first name: " + name
+                + ". Name usage rules: Only say 'Hey " + name + "' when the user greets you (hi/hello). "
+                + "For helpful how-to explanations, you may occasionally start naturally with just '" + name + ", ...' (without 'Hey'). "
+                + "For quick factual, location-of-button, or yes/no questions, answer directly without using their name (never say '" + name + ", yes' or force the name into short replies).";
         Optional<String> out = generate(systemPrompt, msg, 0.4, 300);
         if (out.isPresent()) {
             return new TextResult(truncate(out.get().replace("**", "").replace("`", ""), 1200), false);
         }
-        return new TextResult(assistantFallback(msg, name), true);
+        return new TextResult(assistantFallback(msg), true);
     }
 
-    private String assistantFallback(String msg, String name) {
+    private String assistantFallback(String msg) {
         String q = msg.toLowerCase(Locale.ROOT);
-        String prefix = name.isEmpty() ? "" : "Hey " + name + ", ";
         if (q.contains("repo") || q.contains("source") || q.contains("code")) {
-            return prefix + "you can check out the LocoNet GitHub repository here: https://github.com/harshkrcodes/LocoNet";
+            return "You can check out the LocoNet GitHub repository here: https://github.com/harshkrcodes/LocoNet";
         }
         if (q.contains("creator") || q.contains("built") || q.contains("made") || q.contains("founder") || q.contains("developer") || q.contains("kisne") || q.contains("vit") || q.contains("contact") || q.contains("linkedin") || q.contains("github") || q.contains("email")) {
-            return prefix + "LocoNet is a personal tech project built by Harsh Kumar from Vellore Institute of Technology (VIT) Bhopal University. You can connect with him on LinkedIn (https://www.linkedin.com/in/harshkrcodes/), GitHub (https://github.com/harshkrcodes), check the repo (https://github.com/harshkrcodes/LocoNet), or email harshkrcodes@gmail.com.";
+            return "LocoNet is a personal tech project built by Harsh Kumar from Vellore Institute of Technology (VIT) Bhopal University. You can connect with him on LinkedIn (https://www.linkedin.com/in/harshkrcodes/), GitHub (https://github.com/harshkrcodes), check the repo (https://github.com/harshkrcodes/LocoNet), or email harshkrcodes@gmail.com.";
         }
         if (q.contains("why") || q.contains("motive") || q.contains("purpose") || q.contains("omegle") || q.contains("lonely") || q.contains("kyun")) {
-            return prefix + "LocoNet was created to bring back real-world neighbourhood connections. Instead of chatting with distant strangers you will never meet, you can find nearby friends, sports partners, or hometown folks right around you without sharing your phone number.";
+            return "LocoNet was created to bring back real-world neighbourhood connections. Instead of chatting with distant strangers you will never meet, you can find nearby friends, sports partners, or hometown folks right around you without sharing your phone number.";
         }
         if (q.contains("color") || q.contains("colour") || q.contains("dot") || q.contains("orange") || q.contains("purple")) {
-            return prefix + "on the Map, you are the Blue dot, other users are Orange dots, Shops are Green dots, Freelancers are Yellow dots, and Startups are Purple dots. Just click any dot to message them directly.";
+            return "On the Map, you are the Blue dot, other users are Orange dots, Shops are Green dots, Freelancers are Yellow dots, and Startups are Purple dots. Just click any dot to message them directly.";
         }
         if (q.contains("sos") || q.contains("emergency") || q.contains("help") || q.contains("pregnancy") || q.contains("medical")) {
-            return prefix + "Emergency SOS lets you pick an emergency type, set a 1 to 10 km radius, add a location note, and hold for 3 seconds to alert nearby active users with a red banner so they can message and help you fast. You can mark it Resolved anytime from the SOS modal.";
+            return "Emergency SOS lets you pick an emergency type, set a 1 to 10 km radius, add a location note, and hold for 3 seconds to alert nearby active users with a red banner so they can message and help you fast. You can mark it Resolved anytime from the SOS modal.";
         }
         if (q.contains("explore") || q.contains("shop") || q.contains("freelancer") || q.contains("startup") || q.contains("business") || q.contains("listing") || q.contains("photo") || q.contains("cloudinary")) {
-            return prefix + "Explore Nearby lets you discover and publish Local Shops, Freelancers, and Startups within 1 to 10 km with a description and optional photo, and message owners directly with the business name quoted in chat.";
+            return "Explore Nearby (3rd tab in the top bar) lets you discover and publish Local Shops, Freelancers, and Startups within 1 to 10 km with a description and optional photo, and message owners directly with the business name quoted in chat.";
         }
         if (q.contains("shout")) {
-            return prefix + "Shouts are short public posts (up to 280 characters) sent to people within 1 to 10 km, with AI Polish to improve your wording. They auto-delete after 24 hours, and nearby people can message you directly from your shout.";
+            return "Shouts (2nd tab in the top bar) are short public posts (up to 280 characters) sent to people within 1 to 10 km, with AI Polish to improve your wording. They auto-delete after 24 hours, and nearby people can message you directly from your shout.";
         }
         if (q.contains("room")) {
-            return prefix + "Rooms are local group chats like WhatsApp groups for nearby people. Tap New to create one, join rooms in your radius, and stay connected even if you leave the area until you leave or the creator deletes it.";
+            return "Rooms (6th tab in the top bar) are local group chats like WhatsApp groups for nearby people. Tap New to create one, join rooms in your radius, and stay connected even if you leave the area until you leave or the creator deletes it.";
         }
         if (q.contains("random")) {
-            return prefix + "Random Match connects you with random people within 1 to 10 km for Audio or Video calls, complete with a temporary call-only chat and AI icebreaker suggestions based on both profiles.";
+            return "Random Match (4th tab in the top bar) connects you with random people within 1 to 10 km for Audio or Video calls, complete with a temporary call-only chat and AI icebreaker suggestions based on both profiles.";
         }
         if (q.contains("block") || q.contains("safe") || q.contains("abuse") || q.contains("filter") || q.contains("report") || q.contains("moderation")) {
-            return prefix + "LocoNet automatically blocks abusive English and Hindi language across the app. You can also block someone from the top-right of their chat so they cannot message, call, or see you on the map, and unblock them anytime on your Profile.";
+            return "LocoNet automatically blocks abusive English and Hindi language across the app. You can also block someone from the top-right of their chat so they cannot message, call, or see you on the map, and unblock them anytime on your Profile.";
         }
         if (q.contains("polish") || q.contains("icebreaker") || q.contains("opener") || q.contains("ai")) {
-            return prefix + "LocoNet includes this LocoNet AI assistant, AI Smart Matches on the Map, AI Polish for your Bio and Shouts, and AI Icebreakers during Random Match calls.";
+            return "LocoNet includes this LocoNet AI assistant, AI Smart Matches on the Map, AI Polish for your Bio and Shouts, and AI Icebreakers during Random Match calls.";
         }
         if (q.contains("call") || q.contains("video") || q.contains("audio") || q.contains("chat") || q.contains("message") || q.contains("inbox") || q.contains("tick") || q.contains("unread") || q.contains("sticker")) {
-            return prefix + "Inbox shows all your private chats with green unread indicators and live read receipts (media/stickers are not supported yet). Audio calls unlock after both users exchange a message, and Video calls unlock after an audio call together.";
+            return "Inbox (5th tab in the top bar) shows all your private chats with green unread indicators and live read receipts (media/stickers are not supported yet). Audio calls unlock after both users exchange a message, and Video calls unlock after an audio call together.";
         }
         if (q.contains("profile") || q.contains("bio") || q.contains("interest") || q.contains("logout") || q.contains("log out") || q.contains("theme") || q.contains("dark")) {
-            return prefix + "on your Profile page, you can edit your organization, bio (up to 300 characters with AI Polish), and interests for better Smart Matches, check call permissions, manage blocked users, or log out.";
+            return "On your Profile page (7th tab in the top bar), you can edit your organization, bio (up to 300 characters with AI Polish), and interests for better Smart Matches, check call permissions, manage blocked users, or log out.";
         }
         if (q.contains("map") || q.contains("match") || q.contains("nearby") || q.contains("people") || q.contains("distance")) {
-            return prefix + "the Nearby Map shows users and places within 1, 5, or 10 km, with a left panel listing nearby people, a toggle to hide shops, and AI Smart Matches based on your bio and interests.";
+            return "The Nearby Map (1st tab in the top bar) shows users and places within 1, 5, or 10 km, with a left panel listing nearby people, a toggle to hide shops, and AI Smart Matches based on your bio and interests.";
         }
-        return prefix + "I can help with anything on LocoNet — Nearby Map, Emergency SOS, Explore Nearby, AI Smart Matches, Shouts, Rooms, Random Match, Inbox, Chat, calls, or Blocking. What would you like to explore?";
+        return "I can help with anything on LocoNet — Nearby Map, Emergency SOS, Explore Nearby, AI Smart Matches, Shouts, Rooms, Random Match, Inbox, Chat, calls, or Blocking. What would you like to explore?";
     }
 
     public TextResult polish(String text, String type) {
