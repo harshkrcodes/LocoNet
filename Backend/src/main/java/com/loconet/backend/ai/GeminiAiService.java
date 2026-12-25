@@ -105,7 +105,7 @@ public class GeminiAiService {
     private String assistantFallback(String msg) {
         String q = msg.toLowerCase(Locale.ROOT);
         if (q.contains("creator") || q.contains("built") || q.contains("made") || q.contains("founder") || q.contains("developer") || q.contains("kisne") || q.contains("vit") || q.contains("contact") || q.contains("linkedin") || q.contains("github") || q.contains("email")) {
-            return "LocoNet is a personal tech project built by Harsh Kumar from VIT Bhopal University. You can connect with him on LinkedIn (https://www.linkedin.com/in/harshkrcodes/), GitHub (https://github.com/harshkrcodes), or email harshkrcodes@gmail.com.";
+            return "LocoNet is a personal tech project built by Harsh Kumar from Vellore Institute of Technology (VIT) Bhopal University. You can connect with him on LinkedIn (https://www.linkedin.com/in/harshkrcodes/), GitHub (https://github.com/harshkrcodes), or email harshkrcodes@gmail.com.";
         }
         if (q.contains("why") || q.contains("motive") || q.contains("purpose") || q.contains("omegle") || q.contains("lonely") || q.contains("kyun")) {
             return "LocoNet was created to bring back real-world neighbourhood connections. Instead of chatting with distant strangers you will never meet, you can find nearby friends, sports partners, or hometown folks right around you without sharing your phone number.";
